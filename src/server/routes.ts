@@ -154,7 +154,7 @@ export function apiRoutes(db: Database, hooks: AppHooks) {
     "/api/reports/sales": {
       GET: safe((req) => {
         const q = new URL(req.url).searchParams;
-        return json(salesReport(db, q.get("period") ?? "month", q.get("date") ?? istanbulDay()));
+        return json(salesReport(db, q.get("period") ?? "month", q.get("date") ?? istanbulDay(), q.get("payment") ?? undefined));
       }),
     },
     "/api/stock/receive": {
@@ -178,7 +178,10 @@ export function apiRoutes(db: Database, hooks: AppHooks) {
       GET: safe(() => json({ barcode: repo.nextBarcode(db) })),
     },
     "/api/orders": {
-      GET: safe((req) => json(repo.listOrders(db, new URL(req.url).searchParams.get("day") ?? undefined))),
+      GET: safe((req) => {
+        const q = new URL(req.url).searchParams;
+        return json(repo.listOrders(db, q.get("day") ?? undefined, q.get("payment") ?? undefined));
+      }),
       POST: safe(async (req) => json(repo.createOrder(db, await readJson(req)), 201)),
     },
     "/api/orders/:id": {
@@ -187,6 +190,9 @@ export function apiRoutes(db: Database, hooks: AppHooks) {
         repo.deleteOrder(db, idParam(req.params.id));
         return json({ ok: true });
       }),
+    },
+    "/api/orders/:id/payment": {
+      PUT: safe(async (req) => json(repo.updateOrderPayment(db, idParam(req.params.id), await readJson(req)))),
     },
     "/api/orders/:id/cancel": {
       POST: safe((req) => json(repo.cancelOrder(db, idParam(req.params.id)))),

@@ -1,14 +1,28 @@
 // Satışlar (was Siparişler): orders of a day, newest first; click an order to see its lines or cancel it.
+// The list can be filtered by payment type (Nakit / Kredi Kartı). The detail can correct the payment type.
 
 import { formatMoney } from "../../shared/money";
 import { formatDateTime, istanbulDay } from "../../shared/time";
-import type { Order, OrderWithLines } from "../../shared/types";
+import { PAYMENT_LABELS, PAYMENT_TYPES, paymentLabel, type Order, type OrderWithLines, type PaymentType } from "../../shared/types";
 import { api } from "../api";
 import { confirmDialog, h, run, toast, type Screen } from "../ui";
+
+/** Payment type as a small badge. Old orders without a payment type get a grey "Belirtilmemiş". */
+function paymentBadge(p: PaymentType | null) {
+  return h("span", { class: `badge-pay badge-pay-${p ?? "none"}` }, paymentLabel(p));
+}
 
 export function createOrdersScreen(): Screen {
   const dayInput = h("input", { class: "input", type: "date", value: istanbulDay() });
   dayInput.addEventListener("change", () => run(load));
+  const paymentSelect = h(
+    "select",
+    { class: "input input-auto" },
+    h("option", { value: "" }, "Tümü"),
+    ...PAYMENT_TYPES.map((p) => h("option", { value: p }, PAYMENT_LABELS[p])),
+  );
+  paymentSelect.addEventListener("change", () => run(load));
+  const selectedPayment = () => (paymentSelect.value || undefined) as PaymentType | undefined;
   const tbody = h("tbody");
   const summary = h("div", { class: "strong" });
   const emptyDetail = h("div", { class: "muted" }, "Satırlarını görmek için bir sipariş seçin.");
@@ -16,7 +30,7 @@ export function createOrdersScreen(): Screen {
   let openId: number | null = null;
 
   async function load() {
-    renderList(await api.orders(dayInput.value || undefined));
+    renderList(await api.orders(dayInput.value || undefined, selectedPayment()));
   }
 
   function renderList(orders: Order[]) {
@@ -27,17 +41,22 @@ export function createOrdersScreen(): Screen {
           { class: `clickable${o.cancelled_at ? " cancelled" : ""}${o.id === openId ? " selected" : ""}`, onclick: () => run(() => openOrder(o.id)) },
           h("td", { class: "strong" }, `No ${o.order_no}`, o.cancelled_at && h("span", { class: "badge-cancelled" }, "İPTAL")),
           h("td", {}, formatDateTime(o.created_at)),
+          h("td", {}, paymentBadge(o.payment_type)),
           h("td", { class: "num" }, o.line_count),
           h("td", { class: "num strong order-amount" }, formatMoney(o.total_kurus)),
         ),
       ),
     );
-    if (orders.length === 0) tbody.append(h("tr", {}, h("td", { colSpan: 4, class: "empty" }, "Bu gün için sipariş yok.")));
+    const payment = selectedPayment();
+    if (orders.length === 0) {
+      const text = payment ? `Bu gün için ${PAYMENT_LABELS[payment]} ile ödenen sipariş yok.` : "Bu gün için sipariş yok.";
+      tbody.append(h("tr", {}, h("td", { colSpan: 5, class: "empty" }, text)));
+    }
     const active = orders.filter((o) => !o.cancelled_at);
     const cancelled = orders.length - active.length;
     const sum = active.reduce((s, o) => s + o.total_kurus, 0);
     summary.textContent =
-      `${active.length} sipariş, toplam ${formatMoney(sum)}` + (cancelled ? ` (${cancelled} iptal edilen sipariş toplama dahil değil)` : "");
+      `${active.length} sipariş${payment ? ` (${PAYMENT_LABELS[payment]})` : ""}, toplam ${formatMoney(sum)}` + (cancelled ? ` (${cancelled} iptal edilen sipariş toplama dahil değil)` : "");
   }
 
   async function cancel(order: OrderWithLines) {
@@ -50,6 +69,21 @@ export function createOrdersScreen(): Screen {
     toast(`Sipariş No ${updated.order_no} iptal edildi.`, "success");
     await load();
     renderDetail(updated);
+  }
+
+  /** Corrects the payment type of a saved order (also cancelled ones and old ones without a type). */
+  async function changePayment(order: OrderWithLines, payment: PaymentType) {
+    if (order.payment_type === payment) return;
+    const ok = await confirmDialog(
+      `Sipariş No ${order.order_no} için ödeme türü "${paymentLabel(order.payment_type)}" yerine "${PAYMENT_LABELS[payment]}" olsun mu?`,
+      "Evet, değiştir",
+      false,
+    );
+    if (!ok) return;
+    const updated = await api.updateOrderPayment(order.id, payment);
+    toast(`Sipariş No ${updated.order_no} ödeme türü: ${paymentLabel(updated.payment_type)}.`, "success");
+    renderDetail(updated);
+    await load();
   }
 
   async function remove(order: OrderWithLines) {
@@ -97,6 +131,28 @@ export function createOrdersScreen(): Screen {
       {},
       h("h2", {}, `Sipariş No ${order.order_no}`),
       h("div", { class: "muted" }, formatDateTime(order.created_at)),
+      h(
+        "div",
+        { class: "order-payment" },
+        "Ödeme: ",
+        paymentBadge(order.payment_type),
+        // The current type is highlighted; a click on the other type asks first, then saves it.
+        h(
+          "div",
+          { class: "segmented", title: "Ödeme türünü değiştir" },
+          ...PAYMENT_TYPES.map((p) =>
+            h(
+              "button",
+              {
+                class: p === order.payment_type ? "btn btn-primary" : "btn",
+                "aria-pressed": String(p === order.payment_type),
+                onclick: () => run(() => changePayment(order, p)),
+              },
+              PAYMENT_LABELS[p],
+            ),
+          ),
+        ),
+      ),
       order.cancelled_at && h("div", { class: "notice notice-error" }, `İptal edildi: ${formatDateTime(order.cancelled_at)}`),
       lines,
       h("div", { class: `order-total${order.cancelled_at ? " struck" : ""}` }, "Toplam: ", h("strong", {}, formatMoney(order.total_kurus))),
@@ -123,6 +179,7 @@ export function createOrdersScreen(): Screen {
         h("label", { class: "row" }, "Gün: ", dayInput),
         h("button", { class: "btn", onclick: () => { dayInput.value = istanbulDay(); void run(load); } }, "Bugün"),
         h("button", { class: "btn", onclick: () => { dayInput.value = ""; void run(load); } }, "Son 200 sipariş"),
+        h("label", { class: "row" }, "Ödeme: ", paymentSelect),
       ),
       summary,
       h(
@@ -131,7 +188,7 @@ export function createOrdersScreen(): Screen {
         h(
           "table",
           { class: "table" },
-          h("thead", {}, h("tr", {}, h("th", {}, "Sipariş"), h("th", {}, "Tarih"), h("th", { class: "num" }, "Satır"), h("th", { class: "num" }, "Toplam"))),
+          h("thead", {}, h("tr", {}, h("th", {}, "Sipariş"), h("th", {}, "Tarih"), h("th", {}, "Ödeme"), h("th", { class: "num" }, "Satır"), h("th", { class: "num" }, "Toplam"))),
           tbody,
         ),
       ),

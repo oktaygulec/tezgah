@@ -7,6 +7,7 @@ import { istanbulDayRange } from "../shared/time";
 import { barcodeError, categoryNameError, costKurusError, heliumKurusError, nameError, priceKurusError } from "../shared/validate";
 import {
   DEFAULT_SETTINGS,
+  PAYMENT_TYPES,
   salePrice,
   validateSettings,
   type Category,
@@ -15,6 +16,7 @@ import {
   type Order,
   type OrderLine,
   type OrderWithLines,
+  type PaymentType,
   type Product,
   type ProductInput,
   type Settings,
@@ -60,6 +62,7 @@ CREATE TABLE IF NOT EXISTS orders (
   order_no INTEGER NOT NULL UNIQUE,
   total_kurus INTEGER NOT NULL,
   created_at TEXT NOT NULL,
+  payment_type TEXT CHECK (payment_type IN ('nakit', 'kart')),
   cancelled_at TEXT
 );
 CREATE INDEX IF NOT EXISTS orders_created_at ON orders(created_at);
@@ -142,6 +145,8 @@ function migrate(db: Database) {
   if (!has("products", "favorite")) db.run("ALTER TABLE products ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0");
   if (!has("products", "image_at")) db.run("ALTER TABLE products ADD COLUMN image_at TEXT");
   if (!has("order_lines", "helium")) db.run("ALTER TABLE order_lines ADD COLUMN helium INTEGER NOT NULL DEFAULT 0");
+  // added in 1.9.0; older orders keep NULL (no payment type)
+  if (!has("orders", "payment_type")) db.run("ALTER TABLE orders ADD COLUMN payment_type TEXT CHECK (payment_type IN ('nakit', 'kart'))");
 }
 
 const now = () => new Date().toISOString();
@@ -443,6 +448,8 @@ export function importProductsCsv(db: Database, text: string): ImportResult {
 export function createOrder(db: Database, input: unknown): OrderWithLines {
   const lines = (input as { lines?: unknown })?.lines;
   if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "Sipariş boş.");
+  const payment = (input as { payment_type?: unknown }).payment_type;
+  if (!isPaymentType(payment)) throw new HttpError(400, "Ödeme türü seçilmedi.");
 
   return db.transaction(() => {
     const priced: Omit<OrderLine, "id" | "order_id">[] = [];
@@ -484,8 +491,8 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
       .get() as { next: number };
     db.query("INSERT INTO counters (name, value) VALUES ('order_no', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value").run(next);
     const order = db
-      .query("INSERT INTO orders (order_no, total_kurus, created_at) VALUES (?, ?, ?) RETURNING id")
-      .get(next, total, now()) as { id: number };
+      .query("INSERT INTO orders (order_no, total_kurus, created_at, payment_type) VALUES (?, ?, ?, ?) RETURNING id")
+      .get(next, total, now(), payment) as { id: number };
     const insertLine = db.query(
       `INSERT INTO order_lines (order_id, product_id, barcode, name, unit_price_kurus, unit_cost_kurus, quantity, line_total_kurus, helium)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -496,6 +503,18 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
     }
     return getOrder(db, order.id);
   })();
+}
+
+/**
+ * Changes how a saved order was paid (to correct a wrong button). Only the payment type changes:
+ * no stock, no total. Cancelled orders and old orders without a type can be changed too.
+ */
+export function updateOrderPayment(db: Database, id: number, input: unknown): OrderWithLines {
+  getOrder(db, id);
+  const payment = (input as { payment_type?: unknown } | null)?.payment_type;
+  if (!isPaymentType(payment)) throw new HttpError(400, "Ödeme türü seçilmedi.");
+  db.query("UPDATE orders SET payment_type = ? WHERE id = ?").run(payment, id);
+  return getOrder(db, id);
 }
 
 /** Marks a saved order as cancelled and gives the sold pieces back to stock. The order stays for the record. */
@@ -528,18 +547,32 @@ const ORDER_SELECT = `
   SELECT o.*, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count
   FROM orders o`;
 
-/** Orders of one Istanbul day ("YYYY-MM-DD"), or the latest 200 when no day is given. Newest first. */
-export function listOrders(db: Database, day?: string): Order[] {
-  if (!day) return db.query(`${ORDER_SELECT} ORDER BY o.order_no DESC LIMIT 200`).all() as Order[];
-  let range: [string, string];
-  try {
-    range = istanbulDayRange(day);
-  } catch (e) {
-    throw new HttpError(400, (e as Error).message);
+export const isPaymentType = (v: unknown): v is PaymentType => PAYMENT_TYPES.includes(v as PaymentType);
+
+/**
+ * Orders of one Istanbul day ("YYYY-MM-DD"), or the latest 200 when no day is given. Newest first.
+ * The optional payment type keeps only the orders paid that way.
+ */
+export function listOrders(db: Database, day?: string, payment?: string): Order[] {
+  const where: string[] = [];
+  const params: string[] = [];
+  if (payment) {
+    if (!isPaymentType(payment)) throw new HttpError(400, "Ödeme türü geçersiz.");
+    where.push("o.payment_type = ?");
+    params.push(payment);
   }
-  return db
-    .query(`${ORDER_SELECT} WHERE o.created_at >= ? AND o.created_at < ? ORDER BY o.order_no DESC`)
-    .all(range[0], range[1]) as Order[];
+  if (day) {
+    let range: [string, string];
+    try {
+      range = istanbulDayRange(day);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+    where.push("o.created_at >= ? AND o.created_at < ?");
+    params.push(range[0], range[1]);
+  }
+  const filter = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+  return db.query(`${ORDER_SELECT}${filter} ORDER BY o.order_no DESC${day ? "" : " LIMIT 200"}`).all(...params) as Order[];
 }
 
 export function getOrder(db: Database, id: number): OrderWithLines {

@@ -1,10 +1,21 @@
 // Raporlar: sales totals and gross profit per day / week / month / year, compared with the previous
-// period; a breakdown table; best-selling products; current stock value; products that did not sell.
+// period; sales by payment type; a breakdown table; best-selling products; current stock value;
+// products that did not sell. A payment filter (Tümü / Nakit / Kredi Kartı) limits the totals, the
+// breakdown and the best sellers to one payment type; the "Ödeme Türü" section and stock stay unfiltered.
 
 import { formatMoney } from "../../shared/money";
 import { PERIOD_LABELS, percentChange, periodFor, shiftPeriod, type PeriodKind } from "../../shared/report";
 import { istanbulDay } from "../../shared/time";
-import type { ReportTotals, SalesReport, TopProduct } from "../../shared/types";
+import {
+  PAYMENT_LABELS,
+  PAYMENT_TYPES,
+  paymentLabel,
+  type PaymentTotal,
+  type PaymentType,
+  type ReportTotals,
+  type SalesReport,
+  type TopProduct,
+} from "../../shared/types";
 import { api } from "../api";
 import { h, run, type Screen } from "../ui";
 
@@ -24,11 +35,12 @@ function margin(t: ReportTotals): number | null {
   return known > 0 ? (t.profit_kurus / known) * 100 : null;
 }
 
-function changeBadge(current: number, previous: number) {
+/** Change from the previous period. Short form (for table cells) leaves out "önceki döneme göre". */
+function changeBadge(current: number, previous: number, short = false) {
   const change = percentChange(current, previous);
-  if (change === null) return h("span", { class: "change muted" }, "önceki dönem: –");
+  if (change === null) return h("span", { class: "change muted" }, short ? "–" : "önceki dönem: –");
   const cls = change > 0 ? "change up" : change < 0 ? "change down" : "change muted";
-  return h("span", { class: cls }, `${change > 0 ? "▲" : change < 0 ? "▼" : "="} ${pct(Math.abs(change))} önceki döneme göre`);
+  return h("span", { class: cls }, `${change > 0 ? "▲" : change < 0 ? "▼" : "="} ${pct(Math.abs(change))}${short ? "" : " önceki döneme göre"}`);
 }
 
 function card(title: string, value: string, ...extra: (Node | string | false)[]) {
@@ -40,6 +52,15 @@ export function createReportsScreen(): Screen {
   let report: SalesReport | null = null;
   let sortKey: SortKey = "pieces";
   let showAll = false;
+
+  // Payment filter. It stays the same when the period or the date changes.
+  const paymentSelect = h(
+    "select",
+    { class: "input input-auto" },
+    h("option", { value: "" }, "Tümü"),
+    ...PAYMENT_TYPES.map((p) => h("option", { value: p }, PAYMENT_LABELS[p])),
+  );
+  paymentSelect.addEventListener("change", () => run(load));
 
   const dateInput = h("input", { class: "input input-date", type: "date", value: istanbulDay() });
   dateInput.addEventListener("change", () => run(load));
@@ -58,7 +79,7 @@ export function createReportsScreen(): Screen {
   async function load() {
     if (!dateInput.value) dateInput.value = istanbulDay();
     for (const b of kindButtons) b.classList.toggle("btn-primary", b.dataset.kind === kind);
-    report = await api.salesReport(kind, dateInput.value);
+    report = await api.salesReport(kind, dateInput.value, (paymentSelect.value || undefined) as PaymentType | undefined);
     render();
   }
 
@@ -67,7 +88,21 @@ export function createReportsScreen(): Screen {
     const r = report;
     const t = r.totals;
     const p = r.previous_totals;
-    title.replaceChildren(r.period.label, h("span", { class: "muted small" }, `  Önceki dönem: ${r.previous.label}`));
+    // The filter of the report that was loaded (from the server), not only the value in the box.
+    const filter = r.payment;
+    title.replaceChildren(
+      ...(filter ? [h("span", { class: `badge-pay badge-pay-${filter} report-filter` }, filter === "nakit" ? "Nakit satışlar" : "Kredi kartı satışları")] : []),
+      r.period.label,
+      h("span", { class: "muted small" }, `  Önceki dönem: ${r.previous.label}`),
+    );
+    const filterNote =
+      filter &&
+      h(
+        "div",
+        { class: "notice notice-info" },
+        `Sadece ${PAYMENT_LABELS[filter]} ile ödenen siparişler sayılıyor. Toplamlar, dağılım ve en çok satan ürünler bu siparişlerden hesaplandı. ` +
+          "Ödeme türü belirtilmemiş eski siparişler dahil değil.",
+      );
 
     const m = margin(t);
     const cards = h(
@@ -89,6 +124,51 @@ export function createReportsScreen(): Screen {
         `${formatMoney(t.unknown_cost_revenue_kurus)} tutarındaki satışta ürünün alış fiyatı bilinmiyordu. Bu tutar kâra ve marja dahil değil. ` +
           "Ürünlere alış fiyatı girin; sonraki satışlar kâra dahil olur.",
       );
+
+    // Sales by payment type, with the change from the previous period under each value.
+    const paymentRevenue = r.payments.reduce((sum, x) => sum + x.revenue_kurus, 0);
+    const previousPayment = (row: PaymentTotal) => r.previous_payments.find((x) => x.payment_type === row.payment_type);
+    const valueCell = (value: string, current: number, previous: number) =>
+      h("td", { class: "num" }, h("div", {}, value), h("div", {}, changeBadge(current, previous, true)));
+    const paymentsPanel = h(
+      "div",
+      { class: "report-panel" },
+      h("h3", {}, "Ödeme Türü"),
+      h(
+        "table",
+        { class: "table report-table payment-table" },
+        h(
+          "thead",
+          {},
+          h("tr", {}, h("th", {}, ""), h("th", { class: "num" }, "Sipariş"), h("th", { class: "num" }, "Ciro"), h("th", { class: "num" }, "Kâr"), h("th", {}, "Ciro payı")),
+        ),
+        h(
+          "tbody",
+          {},
+          ...r.payments.map((row) => {
+            const prev = previousPayment(row);
+            const share = paymentRevenue > 0 ? (row.revenue_kurus / paymentRevenue) * 100 : null;
+            return h(
+              "tr",
+              { class: `${row.orders ? "" : "empty-row"}${filter && row.payment_type === filter ? " selected" : ""}` },
+              h("td", { class: "nowrap strong" }, paymentLabel(row.payment_type)),
+              valueCell(String(row.orders), row.orders, prev?.orders ?? 0),
+              valueCell(formatMoney(row.revenue_kurus), row.revenue_kurus, prev?.revenue_kurus ?? 0),
+              valueCell(formatMoney(row.profit_kurus), row.profit_kurus, prev?.profit_kurus ?? 0),
+              h(
+                "td",
+                { class: "bar-cell" },
+                h("div", { class: "bar", style: `width:${(share ?? 0).toFixed(1)}%` }),
+                h("span", {}, share === null ? "–" : pct(share)),
+              ),
+            );
+          }),
+        ),
+      ),
+      r.payments.some((x) => x.payment_type === null) &&
+        h("div", { class: "muted small" }, "Belirtilmemiş: ödeme türü kaydedilmeden önceki sürümde alınan siparişler."),
+      filter && h("div", { class: "muted small" }, "Bu bölüm ödeme filtresinden etkilenmez: tüm siparişleri gösterir. Seçili ödeme türü vurgulanır."),
+    );
 
     // Breakdown with bars scaled to the largest revenue.
     const maxRevenue = Math.max(1, ...r.buckets.map((b) => b.revenue_kurus));
@@ -165,7 +245,7 @@ export function createReportsScreen(): Screen {
               h("tbody", {}, ...rows.map(productRow)),
             ),
           )
-        : h("div", { class: "empty" }, "Bu dönemde satış yok."),
+        : h("div", { class: "empty" }, filter ? `Bu dönemde ${PAYMENT_LABELS[filter]} ile ödenen satış yok.` : "Bu dönemde satış yok."),
       r.products.length > TOP_ROWS &&
         h("button", { class: "btn", onclick: () => { showAll = !showAll; render(); } }, showAll ? `İlk ${TOP_ROWS} ürünü göster` : `Tümünü göster (${r.products.length})`),
       r.products.some((x) => x.unknown_cost) && h("div", { class: "muted small" }, "* Bazı satışlarda alış fiyatı bilinmiyordu; kâr eksik olabilir."),
@@ -215,11 +295,14 @@ export function createReportsScreen(): Screen {
           )
         : h("div", { class: "empty" }, "Stoktaki her ürün bu dönemde en az bir kez satıldı."),
       r.unsold.some((u) => u.cost_kurus === null) && h("div", { class: "muted small" }, "* Alış fiyatı olmadığı için satış fiyatıyla hesaplandı."),
+      filter && h("div", { class: "muted small" }, "Bu liste ödeme filtresinden etkilenmez: tüm siparişlere göre hesaplandı."),
     );
 
     body.replaceChildren(
+      ...(filterNote ? [filterNote] : []),
       cards,
       ...(unknownNote ? [unknownNote] : []),
+      paymentsPanel,
       h("div", { class: "report-grid" }, breakdown, best),
       h("div", { class: "report-grid" }, stockPanel, unsoldPanel),
     );
@@ -236,6 +319,7 @@ export function createReportsScreen(): Screen {
       dateInput,
       h("button", { class: "btn", title: "Sonraki dönem", onclick: () => move(1) }, "▶"),
       h("button", { class: "btn", onclick: () => { dateInput.value = istanbulDay(); void run(load); } }, "Bugün"),
+      h("label", { class: "row" }, "Ödeme: ", paymentSelect),
     ),
     title,
     body,

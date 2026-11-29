@@ -59,11 +59,26 @@ export interface ProductInput {
   favorite?: boolean;
 }
 
+/** How the customer paid. Orders saved before 1.9.0 have no payment type (null). */
+export type PaymentType = "nakit" | "kart";
+
+export const PAYMENT_TYPES: PaymentType[] = ["nakit", "kart"];
+
+/** Text shown for a payment type. Null = an old order without a payment type. */
+export const PAYMENT_LABELS: Record<PaymentType, string> = { nakit: "Nakit", kart: "Kredi Kartı" };
+export const NO_PAYMENT_LABEL = "Belirtilmemiş";
+
+export function paymentLabel(p: PaymentType | null): string {
+  return p ? PAYMENT_LABELS[p] : NO_PAYMENT_LABEL;
+}
+
 export interface Order {
   id: number;
   order_no: number;
   total_kurus: number;
   created_at: string;
+  /** Null only for orders saved before payment types existed. */
+  payment_type: PaymentType | null;
   /** Set when the order was cancelled after it was saved. */
   cancelled_at: string | null;
   line_count: number;
@@ -281,12 +296,33 @@ export interface TopProduct {
   unknown_cost: boolean;
 }
 
+/** Sales of one payment type in a period (cancelled orders left out). */
+export interface PaymentTotal {
+  /** Null = old orders without a payment type. */
+  payment_type: PaymentType | null;
+  orders: number;
+  revenue_kurus: number;
+  profit_kurus: number;
+}
+
 export interface SalesReport {
+  /**
+   * The payment filter of this report, or null for all orders. With a filter, totals, previous_totals,
+   * buckets, products and the cancelled numbers count only orders of that type (old untyped orders are left out).
+   * payments, previous_payments, unsold and stock are NOT filtered.
+   */
+  payment: PaymentType | null;
   period: Period;
   previous: Period;
   totals: ReportTotals;
   previous_totals: ReportTotals;
   buckets: ReportBucket[];
+  /**
+   * Sales by payment type: always one row for "nakit" and one for "kart" (in that order, zeros allowed),
+   * then a null row only when the period has old orders without a payment type.
+   */
+  payments: PaymentTotal[];
+  previous_payments: PaymentTotal[];
   /** Every product sold in the period, most pieces first. */
   products: TopProduct[];
   /** Products in stock that sold nothing in the period (up to 50, highest stock value first). */

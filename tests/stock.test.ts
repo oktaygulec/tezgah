@@ -51,10 +51,10 @@ describe("stock in the database", () => {
   test("a sale lowers the stock, a cancel gives it back, a delete changes nothing", () => {
     const db = fresh();
     const p = repo.createProduct(db, { barcode: "1", name: "A", price_kurus: 100 }, 5);
-    const o = repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 3, unit_price_kurus: 100 }] });
+    const o = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 3, unit_price_kurus: 100 }] });
     expect(stockOf(db, p.id)).toBe(2);
     // Selling more than the stock is allowed: the stock goes below zero.
-    repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 4, unit_price_kurus: 100 }] });
+    repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 4, unit_price_kurus: 100 }] });
     expect(stockOf(db, p.id)).toBe(-2);
     repo.cancelOrder(db, o.id);
     expect(stockOf(db, p.id)).toBe(1);
@@ -72,7 +72,7 @@ describe("stock in the database", () => {
   test("a failed order changes no stock", () => {
     const db = fresh();
     const p = repo.createProduct(db, { barcode: "1", name: "A", price_kurus: 100 }, 5);
-    expect(() => repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 999 }] })).toThrow();
+    expect(() => repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 999 }] })).toThrow();
     expect(stockOf(db, p.id)).toBe(5);
   });
 

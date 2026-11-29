@@ -49,7 +49,11 @@ Barkod okuyucu, barkodu yazar ve Enter tuşuna basar.
 2. Ürünleri okutun. Aynı ürünü tekrar okutursanız adet 1 artar.
    Barkodu okutmadan eklemek için **Ürün seç** düğmesine basın. Favori ürünler kategorilere göre listelenir. Ürüne tıklayın.
 3. Adedi **−** ve **+** düğmeleriyle değiştirin. Çok adet için adet kutusuna tıklayın, sayıyı yazın ve **Enter**'a basın. **Esc** yazdığınızı geri alır. Satırı silmek için **Kaldır** düğmesine basın.
-4. **Siparişi Tamamla** düğmesine basın. Sipariş numarası ekranda görünür.
+4. Müşterinin ödeme türüne göre düğmeye basın:
+   - **Nakit** (yeşil): müşteri nakit öder.
+   - **Kredi Kartı** (mavi): müşteri kartla öder.
+
+   Sipariş kaydedilir. Sipariş numarası ve ödeme türü ekranda görünür.
 
 Siparişi silmek için **Siparişi İptal Et** düğmesine basın ve onaylayın.
 
@@ -103,7 +107,7 @@ Sayfa yenilenirse yarım kalan sipariş kaybolmaz.
 - Bir fiyat eksiye düşecekse program uyarır ve kaydetmez. Değişikliği düzeltin veya o ürünün işaretini kaldırın.
 - Kaydettikten sonra **Etiketleri Yazdır** düğmesi fiyatı değişen ürünleri Etiket ekranında seçer. Raflardaki etiketleri yenileyin.
 - Yanlış bir değişikliği **Geri Al** düğmesi geri alır. Düğme ekranın üstündeki **Son toplu değişiklik** satırındadır. Toplu değişiklikten sonra elle değiştirdiğiniz fiyatlar olduğu gibi kalır.
-- Satış ekranında açık bir sepet varsa, sepette eski fiyat kalır. **Siparişi Tamamla**'ya basınca program siparişi kaydetmez. Program sepetteki fiyatları yeniler. Toplamı kontrol edip tekrar basın.
+- Satış ekranında açık bir sepet varsa, sepette eski fiyat kalır. **Nakit** veya **Kredi Kartı** düğmesine basınca program siparişi kaydetmez. Program sepetteki fiyatları yeniler. Toplamı kontrol edip tekrar basın.
 
 ## Kategoriler
 
@@ -182,10 +186,14 @@ Bu yöntem TSPL dilini anlayan termal yazıcılar içindir (Xprinter, TSC ve ben
 1. **Yönetim → Raporlar** ekranını açın.
 2. Dönemi seçin: **Gün**, **Hafta**, **Ay** veya **Yıl**.
 3. Tarihi seçin. **◀** ve **▶** düğmeleri önceki ve sonraki döneme geçer.
+4. İsterseniz **Ödeme** kutusundan **Nakit** veya **Kredi Kartı** seçin. **Tümü** bütün siparişleri gösterir.
+
+Ödeme türü seçilirse rapor sadece o türle ödenen siparişleri sayar. Başlıkta **Nakit satışlar** veya **Kredi kartı satışları** yazar. Ciro, kâr, dağılım ve en çok satan ürünler bu siparişlerden hesaplanır. Ödeme türü belirtilmemiş eski siparişler dahil değildir. **Ödeme Türü** bölümü, stok değeri ve hiç satılmayan ürünler filtreden etkilenmez. **Ödeme Türü** bölümünde seçili tür vurgulanır. Dönemi veya tarihi değiştirince seçim kalır.
 
 Rapor şunları gösterir:
 
 - **Ciro, brüt kâr, kâr marjı, alış maliyeti, sipariş sayısı, satılan adet, ortalama sepet, iptal edilen siparişler.** Her değerin altında önceki döneme göre değişim yazar.
+- **Ödeme Türü:** nakit ve kredi kartı satışlarının sipariş sayısı, cirosu ve kârı. **Ciro payı** sütunu cironun yüzde kaçının bu ödeme türüyle geldiğini gösterir. Her değerin altında önceki döneme göre değişim yazar. Eski sürümde alınan siparişlerin ödeme türü yoktur. Bu siparişler **Belirtilmemiş** satırında görünür.
 - **Dağılım:** günlük raporda saatler, haftalık ve aylık raporda günler, yıllık raporda aylar.
 - **En çok satan ürünler:** adede, ciroya veya kâra göre sıralanır. Ayın en çok satan ürünü için **Ay** seçin.
 - **Stok değeri:** stoktaki malın alış ve satış fiyatıyla değeri.
@@ -211,6 +219,20 @@ Balon etiketinde fiyatın altında küçük bir satır daha vardır: **Helyumlu*
 ## Satışlar
 
 **Satışlar** ekranı seçilen günün siparişlerini gösterir. Bu ekranın eski adı **Siparişler** idi. En yeni sipariş en üsttedir. Satırları görmek için siparişe tıklayın.
+
+**Ödeme** sütunu siparişin ödeme türünü gösterir: **Nakit** veya **Kredi Kartı**. Eski sürümde alınan siparişlerde **Belirtilmemiş** yazar.
+
+Sadece bir ödeme türünü görmek için **Ödeme** kutusundan **Nakit** veya **Kredi Kartı** seçin. **Tümü** bütün siparişleri gösterir. Üstteki toplam, listedeki siparişlerin toplamıdır.
+
+### Ödeme türünü değiştirme
+
+Yanlış düğmeye basıldıysa ödeme türünü sonradan düzeltebilirsiniz.
+
+1. Siparişe tıklayın.
+2. **Ödeme** satırında doğru türün düğmesine basın: **Nakit** veya **Kredi Kartı**. Şu anki tür mavi görünür.
+3. Onaylayın.
+
+Liste ve raporlar yeni türü gösterir. İptal edilmiş siparişlerde ve eski siparişlerde de ödeme türü değiştirilebilir. Eski siparişlerde önce **Belirtilmemiş** yazar.
 
 ### Siparişi iptal etme
 

@@ -7,6 +7,7 @@ import type {
   NewOrderLine,
   Order,
   OrderWithLines,
+  PaymentType,
   Product,
   ProductInput,
   Settings,
@@ -66,8 +67,9 @@ export const api = {
     request<Product>("POST", `/api/products/${id}/stock`, body),
   stockMovements: (id: number) => request<StockMovement[]>("GET", `/api/products/${id}/stock`),
   lowStock: () => request<LowStockItem[]>("GET", "/api/stock/low"),
-  salesReport: (period: PeriodKind, date: string) =>
-    request<SalesReport>("GET", `/api/reports/sales?period=${period}&date=${date}`),
+  /** With a payment type, the report counts only orders of that type (see SalesReport.payment). */
+  salesReport: (period: PeriodKind, date: string, payment?: PaymentType) =>
+    request<SalesReport>("GET", `/api/reports/sales?period=${period}&date=${date}${payment ? `&payment=${payment}` : ""}`),
   receiveStock: (lines: { product_id: number; quantity: number }[], note: string) =>
     request<{ products: number; pieces: number }>("POST", "/api/stock/receive", { lines, note }),
   updateProduct: (id: number, input: ProductInput) => request<Product>("PUT", `/api/products/${id}`, input),
@@ -85,11 +87,21 @@ export const api = {
   deleteCategory: (id: number) => request<{ ok: true }>("DELETE", `/api/categories/${id}`),
   nextBarcode: () => request<{ barcode: string }>("GET", "/api/barcode/next"),
   importCsv: (text: string) => request<ImportResult>("POST", "/api/products/import", undefined, text),
-  orders: (day?: string) => request<Order[]>("GET", day ? `/api/orders?day=${day}` : "/api/orders"),
+  orders: (day?: string, payment?: PaymentType) => {
+    const q = new URLSearchParams();
+    if (day) q.set("day", day);
+    if (payment) q.set("payment", payment);
+    const qs = q.toString();
+    return request<Order[]>("GET", qs ? `/api/orders?${qs}` : "/api/orders");
+  },
   order: (id: number) => request<OrderWithLines>("GET", `/api/orders/${id}`),
   deleteOrder: (id: number) => request<{ ok: true }>("DELETE", `/api/orders/${id}`),
   cancelOrder: (id: number) => request<OrderWithLines>("POST", `/api/orders/${id}/cancel`),
-  createOrder: (lines: NewOrderLine[]) => request<OrderWithLines>("POST", "/api/orders", { lines }),
+  /** Corrects the payment type of a saved order. Works for old orders without a type too. */
+  updateOrderPayment: (id: number, payment_type: PaymentType) =>
+    request<OrderWithLines>("PUT", `/api/orders/${id}/payment`, { payment_type }),
+  createOrder: (lines: NewOrderLine[], payment_type: PaymentType) =>
+    request<OrderWithLines>("POST", "/api/orders", { lines, payment_type }),
   settings: () => request<Settings>("GET", "/api/settings"),
   saveSettings: (s: Settings) => request<Settings>("PUT", "/api/settings", s),
   printers: () => request<PrinterList>("GET", "/api/printers"),

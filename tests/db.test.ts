@@ -44,34 +44,34 @@ describe("orders", () => {
   test("order copies name and price; later price changes do not alter it", () => {
     const db = fresh();
     const tea = repo.createProduct(db, { barcode: "111", name: "Çay", price_kurus: 1250 });
-    const order = repo.createOrder(db, { lines: [{ product_id: tea.id, quantity: 3, unit_price_kurus: 1250 }] });
+    const order = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: tea.id, quantity: 3, unit_price_kurus: 1250 }] });
     expect(order.order_no).toBe(1);
     expect(order.total_kurus).toBe(3750);
     repo.updateProduct(db, tea.id, { barcode: "111", name: "Çay (yeni)", price_kurus: 2000 });
     const again = repo.getOrder(db, order.id);
     expect(again.lines[0]).toMatchObject({ name: "Çay", unit_price_kurus: 1250, quantity: 3, line_total_kurus: 3750 });
-    const second = repo.createOrder(db, { lines: [{ product_id: tea.id, quantity: 1, unit_price_kurus: 2000 }] });
+    const second = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: tea.id, quantity: 1, unit_price_kurus: 2000 }] });
     expect(second.order_no).toBe(2);
   });
 
   test("refuses an order when the price changed after scanning", () => {
     const db = fresh();
     const p = repo.createProduct(db, { barcode: "111", name: "Çay", price_kurus: 1250 });
-    expect(() => repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 1000 }] })).toThrow(
+    expect(() => repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 1000 }] })).toThrow(
       "Fiyatı değişen",
     );
     expect(repo.listOrders(db)).toEqual([]);
   });
 
   test("refuses an empty order", () => {
-    expect(() => repo.createOrder(fresh(), { lines: [] })).toThrow("boş");
+    expect(() => repo.createOrder(fresh(), { payment_type: "nakit", lines: [] })).toThrow("boş");
   });
 
   test("a product on an order cannot be deleted", () => {
     const db = fresh();
     const a = repo.createProduct(db, { barcode: "1", name: "A", price_kurus: 1 });
     const b = repo.createProduct(db, { barcode: "2", name: "B", price_kurus: 1 });
-    repo.createOrder(db, { lines: [{ product_id: a.id, quantity: 1, unit_price_kurus: 1 }] });
+    repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: a.id, quantity: 1, unit_price_kurus: 1 }] });
     expect(() => repo.deleteProduct(db, a.id)).toThrow("silinemez");
     repo.deleteProduct(db, b.id);
     expect(repo.listProducts(db).map((p) => p.name)).toEqual(["A"]);
@@ -80,7 +80,7 @@ describe("orders", () => {
   test("day filter uses Istanbul days", () => {
     const db = fresh();
     const p = repo.createProduct(db, { barcode: "1", name: "A", price_kurus: 1 });
-    const o = repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 1 }] });
+    const o = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 1 }] });
     // 2026-01-01 22:30 UTC = 2026-01-02 01:30 in Istanbul
     db.query("UPDATE orders SET created_at = ? WHERE id = ?").run("2026-01-01T22:30:00.000Z", o.id);
     expect(repo.listOrders(db, "2026-01-01")).toEqual([]);
@@ -136,7 +136,7 @@ describe("order cancel", () => {
   test("cancel marks the order and keeps its lines; a second cancel is refused", () => {
     const db = fresh();
     const p = repo.createProduct(db, { barcode: "1", name: "A", price_kurus: 500 });
-    const o = repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 2, unit_price_kurus: 500 }] });
+    const o = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 2, unit_price_kurus: 500 }] });
     expect(o.cancelled_at).toBeNull();
     const cancelled = repo.cancelOrder(db, o.id);
     expect(cancelled.cancelled_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
@@ -151,7 +151,7 @@ describe("order cancel", () => {
   test("only a cancelled order can be deleted; delete removes its lines", () => {
     const db = fresh();
     const p = repo.createProduct(db, { barcode: "1", name: "A", price_kurus: 500 });
-    const o = repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
+    const o = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
     expect(() => repo.deleteOrder(db, o.id)).toThrow("Önce siparişi iptal edin");
     repo.cancelOrder(db, o.id);
     repo.deleteOrder(db, o.id);
@@ -159,7 +159,7 @@ describe("order cancel", () => {
     expect((db.query("SELECT COUNT(*) AS n FROM order_lines").get() as { n: number }).n).toBe(0);
     expect(() => repo.deleteOrder(db, o.id)).toThrow("bulunamadı");
     // Order numbers are never used again, even after the newest order is deleted.
-    const next = repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
+    const next = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
     expect(next.order_no).toBe(o.order_no + 1);
   });
 
@@ -171,7 +171,119 @@ describe("order cancel", () => {
     old.exec("INSERT INTO orders VALUES (1, 1, 100, '2026-01-01T00:00:00.000Z')");
     old.close();
     const db = repo.openDatabase(file);
-    expect(repo.listOrders(db)[0]).toMatchObject({ order_no: 1, cancelled_at: null });
+    expect(repo.listOrders(db)[0]).toMatchObject({ order_no: 1, cancelled_at: null, payment_type: null });
+  });
+});
+
+describe("payment type", () => {
+  const line = (product_id: number) => ({ product_id, quantity: 1, unit_price_kurus: 500 });
+
+  test("is stored and returned", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    const cash = repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)] });
+    const card = repo.createOrder(db, { payment_type: "kart", lines: [line(p.id)] });
+    expect(cash.payment_type).toBe("nakit");
+    expect(repo.getOrder(db, card.id).payment_type).toBe("kart");
+    expect(repo.listOrders(db).map((o) => o.payment_type)).toEqual(["kart", "nakit"]);
+  });
+
+  test("a missing or unknown payment type is rejected and no order is saved", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    for (const payment_type of [undefined, null, "", "cek", "NAKIT", 1]) {
+      let error: unknown;
+      try {
+        repo.createOrder(db, { payment_type, lines: [line(p.id)] });
+      } catch (e) {
+        error = e;
+      }
+      expect(error).toBeInstanceOf(repo.HttpError);
+      expect((error as repo.HttpError).status).toBe(400);
+      expect((error as Error).message).toContain("Ödeme türü");
+    }
+    expect(repo.listOrders(db)).toEqual([]);
+    expect(repo.getProductByBarcode(db, "1")!.stock_qty).toBe(10);
+  });
+
+  test("the database refuses an unknown payment type", () => {
+    const db = fresh();
+    expect(() => db.exec("INSERT INTO orders (order_no, total_kurus, created_at, payment_type) VALUES (1, 1, 'x', 'cek')")).toThrow();
+  });
+
+  test("the payment type of a saved order can be changed", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    const o = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 2, unit_price_kurus: 500 }] });
+    const stock = () => repo.getProductByBarcode(db, "1")!.stock_qty;
+    expect(stock()).toBe(8);
+
+    const changed = repo.updateOrderPayment(db, o.id, { payment_type: "kart" });
+    expect(changed).toMatchObject({ id: o.id, order_no: o.order_no, payment_type: "kart", total_kurus: 1000, cancelled_at: null });
+    expect(changed.lines).toEqual(o.lines);
+    expect(stock()).toBe(8);
+    expect(repo.listOrders(db, undefined, "nakit")).toEqual([]);
+    expect(repo.listOrders(db, undefined, "kart").map((x) => x.id)).toEqual([o.id]);
+
+    // The same value again is not an error.
+    expect(repo.updateOrderPayment(db, o.id, { payment_type: "kart" }).payment_type).toBe("kart");
+
+    // A cancelled order can be changed; the stock stays as the cancel left it.
+    repo.cancelOrder(db, o.id);
+    expect(stock()).toBe(10);
+    const cancelled = repo.updateOrderPayment(db, o.id, { payment_type: "nakit" });
+    expect(cancelled.payment_type).toBe("nakit");
+    expect(cancelled.cancelled_at).not.toBeNull();
+    expect(stock()).toBe(10);
+  });
+
+  test("an old order without a payment type gets one", () => {
+    const db = fresh();
+    db.exec("INSERT INTO orders (order_no, total_kurus, created_at) VALUES (1, 100, '2026-01-01T00:00:00.000Z')");
+    const id = repo.listOrders(db)[0]!.id;
+    expect(repo.getOrder(db, id).payment_type).toBeNull();
+    expect(repo.updateOrderPayment(db, id, { payment_type: "nakit" })).toMatchObject({ payment_type: "nakit", total_kurus: 100 });
+  });
+
+  test("changing the payment type: bad value 400, unknown order 404", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    const o = repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
+    const status = (f: () => unknown) => {
+      try {
+        f();
+      } catch (e) {
+        return (e as repo.HttpError).status;
+      }
+      return 0;
+    };
+    for (const input of [{}, { payment_type: "cek" }, { payment_type: null }, null]) {
+      expect(status(() => repo.updateOrderPayment(db, o.id, input))).toBe(400);
+    }
+    expect(repo.getOrder(db, o.id).payment_type).toBe("nakit");
+    expect(status(() => repo.updateOrderPayment(db, 999, { payment_type: "kart" }))).toBe(404);
+  });
+
+  test("list filter by payment type, with and without a day", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    const at = (id: number, iso: string) => db.query("UPDATE orders SET created_at = ? WHERE id = ?").run(iso, id);
+    const a = repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)] });
+    const b = repo.createOrder(db, { payment_type: "kart", lines: [line(p.id)] });
+    const c = repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)] });
+    at(a.id, "2026-11-10T09:00:00.000Z");
+    at(b.id, "2026-11-10T10:00:00.000Z");
+    at(c.id, "2026-11-11T09:00:00.000Z");
+    db.exec("INSERT INTO orders (order_no, total_kurus, created_at) VALUES (99, 100, '2026-11-10T11:00:00.000Z')"); // old order, no type
+
+    const nos = (orders: { order_no: number }[]) => orders.map((o) => o.order_no);
+    expect(nos(repo.listOrders(db))).toEqual([99, c.order_no, b.order_no, a.order_no]);
+    expect(nos(repo.listOrders(db, undefined, "nakit"))).toEqual([c.order_no, a.order_no]);
+    expect(nos(repo.listOrders(db, undefined, "kart"))).toEqual([b.order_no]);
+    expect(nos(repo.listOrders(db, "2026-11-10"))).toEqual([99, b.order_no, a.order_no]);
+    expect(nos(repo.listOrders(db, "2026-11-10", "nakit"))).toEqual([a.order_no]);
+    expect(nos(repo.listOrders(db, "2026-11-11", "kart"))).toEqual([]);
+    expect(() => repo.listOrders(db, undefined, "cek")).toThrow("Ödeme türü geçersiz");
   });
 });
 
@@ -203,6 +315,7 @@ describe("categories and helium prices", () => {
     const p = repo.createProduct(db, { barcode: "1", name: "Kalp balon", price_kurus: 10000, category_id: balloon(db).id, helium_price_kurus: 40000 });
     const plain = repo.createProduct(db, { barcode: "2", name: "Kalem", price_kurus: 500 });
     const order = repo.createOrder(db, {
+      payment_type: "kart",
       lines: [
         { product_id: p.id, quantity: 2, unit_price_kurus: 40000, helium: true },
         { product_id: p.id, quantity: 1, unit_price_kurus: 10000 },
@@ -214,8 +327,8 @@ describe("categories and helium prices", () => {
       [0, 10000],
     ]);
     expect(repo.listProducts(db).find((x) => x.id === p.id)!.stock_qty).toBe(-3);
-    expect(() => repo.createOrder(db, { lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 10000, helium: true }] })).toThrow("Fiyatı değişen");
-    expect(() => repo.createOrder(db, { lines: [{ product_id: plain.id, quantity: 1, unit_price_kurus: 500, helium: true }] })).toThrow("helyumlu fiyatı yok");
+    expect(() => repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 10000, helium: true }] })).toThrow("Fiyatı değişen");
+    expect(() => repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: plain.id, quantity: 1, unit_price_kurus: 500, helium: true }] })).toThrow("helyumlu fiyatı yok");
   });
 
   test("turning off helium pricing clears the helium prices; a used category cannot be deleted", () => {

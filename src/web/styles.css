@@ -82,6 +82,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .sale-footer { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
 .sale-total { display: flex; align-items: baseline; gap: 16px; font-size: 22px; color: var(--muted); }
 .sale-total strong { font-size: 52px; color: var(--text); }
+/* Nakit (green) and Kredi Kartı (blue): both complete the order, so both are filled buttons. */
+.pay-buttons { display: flex; gap: 10px; flex: none; }
+.btn-pay { min-width: 170px; }
+.btn-cash { background: var(--success); border-color: var(--success); color: #fff; }
+.btn-cash:hover { background: #166534; }
 
 .notice { flex: none; display: flex; align-items: center; gap: 16px; padding: 10px 14px; border-radius: var(--radius); font-size: 20px; font-weight: 600; }
 .notice-error { background: #fee2e2; color: var(--danger); border: 1px solid #fca5a5; }
@@ -170,7 +175,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
 
 /* ----- toasts ----- */
-/* Above the footer buttons (Siparişi Tamamla, Stoğa Ekle). Clicks go through to what is under a message. */
+/* Above the footer buttons (Nakit, Kredi Kartı, Stoğa Ekle). Clicks go through to what is under a message. */
 #toasts { position: fixed; right: 16px; bottom: 112px; display: flex; flex-direction: column; gap: 8px; z-index: 1000; max-width: 480px; pointer-events: none; }
 .toast { padding: 12px 16px; border-radius: var(--radius); color: #fff; background: #374151; font-size: 17px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
 .toast-error { background: var(--danger); }
@@ -190,6 +195,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .table tr.cancelled .order-amount, .order-total.struck strong { text-decoration: line-through; }
 .badge-cancelled { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #fee2e2; color: var(--danger); font-size: 13px; font-weight: 700; }
 .order-actions { margin-top: 16px; display: flex; justify-content: flex-end; }
+.badge-pay { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.badge-pay-nakit { background: #dcfce7; color: var(--success); }
+.badge-pay-kart { background: #dbeafe; color: var(--primary-dark); }
+.badge-pay-none { background: #f3f4f6; color: var(--muted); font-weight: 600; }
+.order-payment { margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.order-payment .segmented { margin-left: auto; }
+.order-payment .segmented .btn { min-height: 36px; padding: 4px 12px; font-size: 15px; }
+.report-filter { margin-right: 10px; padding: 3px 12px; font-size: 18px; vertical-align: middle; }
 .order-detail .notice { margin: 8px 0; font-size: 16px; }
 
 /* ----- field validation ----- */

@@ -1,9 +1,10 @@
-// Satış: scan items (or pick a favorite with "Ürün seç") into an order, then complete or cancel it.
+// Satış: scan items (or pick a favorite with "Ürün seç") into an order, then complete it with a payment
+// type ("Nakit" or "Kredi Kartı" button) or cancel it.
 // Balloon lines have a "Helyumlu" box that switches the line to the helium price.
 
 import { formatMoney } from "../../shared/money";
 import { addToCart, lineTotal, MAX_QUANTITY, orderTotal, parseQuantity, setLineHelium, type CartLine } from "../../shared/order";
-import { salePrice, type Product } from "../../shared/types";
+import { paymentLabel, salePrice, type PaymentType, type Product } from "../../shared/types";
 import { api, ApiError, findProduct } from "../api";
 import { thumbnail } from "../image";
 import { openProductForm } from "../productForm";
@@ -97,7 +98,10 @@ export function createSaleScreen(): Screen {
   const notice = h("div", { class: "notice", hidden: true });
   const tbody = h("tbody");
   const total = h("div", { class: "sale-total" });
-  const completeButton = h("button", { class: "btn btn-primary btn-xl", onclick: () => run(complete) }, "Siparişi Tamamla");
+  // One button for each payment type. Each button saves the order with its payment type.
+  const cashButton = h("button", { class: "btn btn-cash btn-xl btn-pay", title: "Nakit ödeme ile siparişi tamamla", onclick: () => run(() => complete("nakit")) }, "Nakit");
+  const cardButton = h("button", { class: "btn btn-primary btn-xl btn-pay", title: "Kredi kartı ile siparişi tamamla", onclick: () => run(() => complete("kart")) }, "Kredi Kartı");
+  const payButtons = [cashButton, cardButton];
   const cancelButton = h("button", { class: "btn btn-danger btn-xl", onclick: () => run(cancel) }, "Siparişi İptal Et");
 
   async function scan(code: string) {
@@ -220,23 +224,28 @@ export function createSaleScreen(): Screen {
     );
   }
 
-  async function complete() {
+  async function complete(payment: PaymentType) {
     if (cart.length === 0) {
       toast("Sipariş boş. Önce ürün okutun.", "error");
       return;
     }
-    completeButton.disabled = true;
+    // Disable both buttons: a second click must not save the order again.
+    for (const b of payButtons) b.disabled = true;
     try {
       const order = await api.createOrder(
         cart.map((l) => ({ product_id: l.product_id, quantity: l.quantity, unit_price_kurus: l.unit_price_kurus, helium: !!l.helium })),
+        payment,
       );
       setCart([]);
-      showNotice("success", `Sipariş No ${order.order_no} kaydedildi. Toplam: ${formatMoney(order.total_kurus)}`);
+      showNotice(
+        "success",
+        `Sipariş No ${order.order_no} kaydedildi. Ödeme: ${paymentLabel(order.payment_type)}. Toplam: ${formatMoney(order.total_kurus)}`,
+      );
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) await refreshPrices();
       throw e;
     } finally {
-      completeButton.disabled = false;
+      for (const b of payButtons) b.disabled = false;
     }
   }
 
@@ -346,7 +355,7 @@ export function createSaleScreen(): Screen {
         tbody,
       ),
     ),
-    h("footer", { class: "sale-footer" }, cancelButton, total, completeButton),
+    h("footer", { class: "sale-footer" }, cancelButton, total, h("div", { class: "pay-buttons" }, ...payButtons)),
   );
 
   return { id: "satis", el, scanInput, show: () => {} };
