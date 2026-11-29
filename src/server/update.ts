@@ -1,6 +1,7 @@
 // Self-update from the latest GitHub release.
 // Flow: check -> download the asset for this platform -> verify SHA-256 -> swap the executable
 // (rename the running file to *.old, move the new file in) -> restart.
+// Under Electron the swap waits until the program has closed: see electron/swap.ts.
 
 import { chmodSync, existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -134,10 +135,16 @@ export async function installUpdate(): Promise<string> {
     throw new HttpError(502, "İndirilen dosya doğrulanamadı (SHA-256 uyuşmuyor). Güncelleme yapılmadı.");
   }
 
-    const incoming = `${exe}.new`;
+  const incoming = `${exe}.new`;
   const old = `${exe}.old`;
   writeFileSync(incoming, bytes);
   if (process.platform !== "win32") chmodSync(incoming, 0o755);
+  if (inElectron) {
+    // The portable launcher keeps Tezgah.exe open while the program runs (renaming it gives EBUSY).
+    // The window program swaps in Tezgah.exe.new after it has closed (electron/swap.ts).
+    console.log(`Sürüm ${latest} indirildi ve doğrulandı. Program kapanınca yerine konacak.`);
+    return latest;
+  }
   rmSync(old, { force: true });
   // Windows allows renaming a running .exe, but not overwriting it.
   await renameWithRetry(exe, old);

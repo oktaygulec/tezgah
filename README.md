@@ -103,8 +103,12 @@ When the release tag is newer than the running version (`package.json` `version`
 2. It checks the SHA-256 of the download. On a mismatch it stops and changes nothing.
 3. It renames the running file to `<exe>.old`, then moves the new file into place. Windows allows a rename of a running `.exe`.
 4. It stops the server and starts the new file with `--updated <old port>`. The new process waits until the old one has stopped. The open page waits for the new version, then reloads.
-   Under Electron the helper swaps `TEZGAH_EXE_PATH` (the portable `Tezgah.exe`, not the helper) and
-   exits with code 75. Electron then calls `app.relaunch` with the new `Tezgah.exe` and exits.
+   Under Electron the steps differ. The portable launcher keeps `Tezgah.exe` open while the program
+   runs, so a rename fails with EBUSY. The helper only writes `Tezgah.exe.new` and exits with code 75.
+   Electron then starts a detached batch script (`electron/swap.ts`) and exits. The script waits until
+   `Tezgah.exe` is free (up to 120 s). Then it renames it to `Tezgah.exe.old`, moves `Tezgah.exe.new`
+   into place and starts it with `--updated <old port>`. If the new file cannot be moved in, the
+   script puts the old file back and starts it.
 5. The new process deletes `<exe>.old`.
 
 The checksum file comes from the same release, so it only detects a broken download. It does not

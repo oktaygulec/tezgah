@@ -4,15 +4,18 @@
 //
 // Flow: start the helper -> wait for "TEZGAH_READY <address>" on its stdout -> load the page.
 // When the window closes, close the helper's stdin: the helper then stops cleanly. When the helper
-// exits with RESTART_EXIT_CODE, an update replaced Tezgah.exe: start the new file and exit.
+// exits with RESTART_EXIT_CODE after an update, Tezgah.exe.new is ready: a detached script (swap.ts)
+// swaps it in after this program and its launcher have exited, then starts it.
 //
 // Release build: electron-builder "portable" target, one Tezgah.exe. The launcher unpacks the app to
 // a new temporary folder on each start and sets PORTABLE_EXECUTABLE_FILE / PORTABLE_EXECUTABLE_DIR.
 
 import { app, BrowserWindow, dialog, shell } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { SWAP_SCRIPT, swapCommandArgs } from "./swap";
 
 const READY = "TEZGAH_READY ";
 const RESTART_EXIT_CODE = 75;
@@ -111,12 +114,25 @@ function startHelper(): Promise<string> {
 function onHelperExit(code: number | null) {
   if (quitting) return;
   if (code === RESTART_EXIT_CODE) {
-    log("Güncelleme kuruldu. Yeni sürüm başlatılıyor.");
     const port = pageUrl ? new URL(pageUrl).port : "";
-    // relaunch starts the new Tezgah.exe after this process has exited.
+    quitting = true;
+    if (programFile && existsSync(`${programFile}.new`)) {
+      // The launcher holds Tezgah.exe until this process exits: a detached script swaps it afterwards.
+      try {
+        startSwap(programFile, port);
+        log("Güncelleme indirildi. Program kapanınca yeni sürüm yerine konup başlatılacak.");
+        app.exit(0);
+        return;
+      } catch (e) {
+        log(`Güncelleme yerine konamadı: ${e instanceof Error ? e.message : e}`);
+        dialog.showErrorBox("Tezgah", "Güncelleme kurulamadı. Tezgah eski sürümle yeniden açılıyor.\n\nAyrıntılar: data\\tezgah.log");
+      }
+    } else {
+      log("Program yeniden başlatılıyor.");
+    }
+    // relaunch starts Tezgah.exe again after this process has exited.
     if (programFile) app.relaunch({ execPath: programFile, args: port ? ["--updated", port] : [] });
     else app.relaunch();
-    quitting = true;
     app.exit(0);
     return;
   }
@@ -125,6 +141,22 @@ function onHelperExit(code: number | null) {
   dialog.showErrorBox("Tezgah", "Tezgah sunucusu beklenmedik şekilde durdu. Tezgah'ı yeniden açın.\n\nAyrıntılar: data\\tezgah.log");
   quitting = true;
   app.exit(1);
+}
+
+/**
+ * Writes the swap script to the temporary folder (not the unpacked app folder, which the launcher
+ * deletes) and starts it detached, so it keeps running after Tezgah closes.
+ */
+function startSwap(exe: string, port: string) {
+  const script = path.join(os.tmpdir(), `tezgah-guncelleme-${process.pid}.cmd`);
+  writeFileSync(script, SWAP_SCRIPT, "ascii");
+  const child = spawn(process.env.ComSpec || "cmd.exe", swapCommandArgs(script, exe, port), {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    windowsVerbatimArguments: true,
+  });
+  child.unref();
 }
 
 /** Closes the helper's stdin and waits for it to stop. */

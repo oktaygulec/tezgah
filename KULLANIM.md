@@ -259,7 +259,7 @@ Silinen sipariş geri gelmez. Sipariş numarası başka bir siparişe verilmez.
 1. **Ayarlar** sekmesini açın.
 2. **Güncelleme** bölümünde **Güncellemeleri denetle** düğmesine basın.
 3. Yeni sürüm varsa **Güncelle ve yeniden başlat** düğmesine basın ve onaylayın.
-4. Bekleyin. Program yeniden başlar. Sayfa kendiliğinden yenilenir.
+4. Bekleyin. Tezgah penceresi kapanır. Birkaç saniye sonra yeni sürüm kendiliğinden açılır.
 
 Ürünler, siparişler ve yarım kalan sipariş korunur.
 
