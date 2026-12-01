@@ -118,47 +118,51 @@ export interface ImportResult {
   failed: { line: number; text: string; reason: string }[];
 }
 
+/** Command language of the label printer. TSPL: Xprinter, TSC and similar. PPLA: Argox (Datamax DPL compatible). */
+export type PrinterLanguage = "tspl" | "ppla";
+
+export const PRINTER_LANGUAGES: PrinterLanguage[] = ["tspl", "ppla"];
+
+export const PRINTER_LANGUAGE_NAMES: Record<PrinterLanguage, string> = {
+  tspl: "TSPL (Xprinter, TSC ve benzerleri)",
+  ppla: "PPLA (Argox)",
+};
+
 export interface Settings {
   shop_name: string;
-  label_width_mm: number;
-  label_height_mm: number;
-  label_margin_mm: number;
-  show_name: boolean;
-  show_price: boolean;
-  barcode_height_mm: number;
-  name_font_pt: number;
-  price_font_pt: number;
-  digits_font_pt: number;
+  /** Label type used on Etiket (the last choice). 0 = the first label type. */
+  label_type_id: number;
   /** Windows printer name for direct printing. Empty: print through the browser dialog. */
   printer_name: string;
-  label_gap_mm: number;
+  printer_language: PrinterLanguage;
   print_density: number;
   print_speed: number;
   print_offset_x_mm: number;
   print_offset_y_mm: number;
   print_rotate_180: boolean;
+  /**
+   * PPLA only. PPLA has no label width command: X = 0 is the left end of the print head.
+   * When the roll sits in the middle of the head, the image is moved right by (head width - roll width) / 2.
+   */
+  ppla_center_media: boolean;
+  /** PPLA only: print head width. OS-214EX: 4.2" (108 mm), from its user manual. */
+  ppla_head_width_mm: number;
   /** Products with this stock or less are listed in Azalan Stok. */
   low_stock_threshold: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   shop_name: "Tezgah",
-  label_width_mm: 40,
-  label_height_mm: 30,
-  label_margin_mm: 1.5,
-  show_name: true,
-  show_price: true,
-  barcode_height_mm: 10,
-  name_font_pt: 8,
-  price_font_pt: 16,
-  digits_font_pt: 7,
+  label_type_id: 0,
   printer_name: "",
-  label_gap_mm: 2,
+  printer_language: "tspl",
   print_density: 8,
   print_speed: 4,
   print_offset_x_mm: 0,
   print_offset_y_mm: 0,
   print_rotate_180: false,
+  ppla_center_media: true,
+  ppla_head_width_mm: 108,
   low_stock_threshold: 5,
 };
 
@@ -166,37 +170,25 @@ export type NumericSettingKey = { [K in keyof Settings]: Settings[K] extends num
 
 /** Allowed range for each numeric setting: [min, max]. */
 export const SETTING_RANGES: Record<NumericSettingKey, [number, number]> = {
-  label_width_mm: [15, 120],
-  label_height_mm: [10, 120],
-  label_margin_mm: [0, 10],
-  barcode_height_mm: [3, 60],
-  name_font_pt: [4, 30],
-  price_font_pt: [4, 60],
-  digits_font_pt: [4, 20],
-  label_gap_mm: [0, 20],
+  label_type_id: [0, Number.MAX_SAFE_INTEGER],
   print_density: [0, 15],
   print_speed: [1, 6],
   print_offset_x_mm: [-10, 10],
   print_offset_y_mm: [-10, 10],
+  ppla_head_width_mm: [25, 220],
   low_stock_threshold: [0, 100000],
 };
 
 /** Settings that must be whole numbers. */
-const INTEGER_SETTINGS: NumericSettingKey[] = ["print_density", "print_speed", "low_stock_threshold"];
+const INTEGER_SETTINGS: NumericSettingKey[] = ["label_type_id", "print_density", "print_speed", "low_stock_threshold"];
 
 export const SETTING_LABELS: Record<NumericSettingKey, string> = {
-  label_width_mm: "Etiket genişliği (mm)",
-  label_height_mm: "Etiket yüksekliği (mm)",
-  label_margin_mm: "Kenar boşluğu (mm)",
-  barcode_height_mm: "Barkod yüksekliği (mm)",
-  name_font_pt: "Ürün adı yazı boyu (pt)",
-  price_font_pt: "Fiyat yazı boyu (pt)",
-  digits_font_pt: "Barkod rakamları yazı boyu (pt)",
-  label_gap_mm: "Etiketler arası boşluk (mm)",
+  label_type_id: "Etiket tipi",
   print_density: "Baskı koyuluğu (0-15)",
   print_speed: "Baskı hızı (1-6)",
   print_offset_x_mm: "Sağa kaydır (mm)",
   print_offset_y_mm: "Aşağı kaydır (mm)",
+  ppla_head_width_mm: "Baskı kafası genişliği (mm)",
   low_stock_threshold: "Azalan stok sınırı (adet)",
 };
 
@@ -213,20 +205,11 @@ export function settingsErrors(s: Settings): SettingsErrors {
     else if (value < min || value > max) errors[key] = `${SETTING_LABELS[key]}: ${min} ile ${max} arasında olmalı.`;
     else if (INTEGER_SETTINGS.includes(key) && !Number.isInteger(value)) errors[key] = `${SETTING_LABELS[key]}: tam sayı olmalı.`;
   }
-  // Fields that depend on each other.
-  if (!errors.label_margin_mm && !errors.label_width_mm && !errors.label_height_mm) {
-    const smaller = Math.min(s.label_width_mm, s.label_height_mm);
-    if (s.label_margin_mm * 2 >= smaller) errors.label_margin_mm = `${SETTING_LABELS.label_margin_mm}: etiket için çok büyük.`;
-  }
-  if (!errors.barcode_height_mm && !errors.label_margin_mm && !errors.label_height_mm) {
-    if (s.barcode_height_mm >= s.label_height_mm - 2 * s.label_margin_mm) {
-      errors.barcode_height_mm = `${SETTING_LABELS.barcode_height_mm}: etiketin iç yüksekliğinden küçük olmalı.`;
-    }
-  }
-  for (const key of ["show_name", "show_price", "print_rotate_180"] as const) {
+  for (const key of ["print_rotate_180", "ppla_center_media"] as const) {
     if (typeof s[key] !== "boolean") errors[key] = "Seçenek değeri hatalı.";
   }
   if (typeof s.printer_name !== "string" || s.printer_name.length > 200) errors.printer_name = "Yazıcı adı hatalı.";
+  if (!PRINTER_LANGUAGES.includes(s.printer_language)) errors.printer_language = "Yazıcı dili hatalı.";
   return errors;
 }
 
@@ -236,7 +219,7 @@ export function validateSettings(s: Settings): string | null {
 }
 
 export interface PrintLabelInput {
-  /** Base64 of the packed TSPL bitmap (see shared/tspl.ts). */
+  /** Base64 of the packed bitmap (see packMonochrome in shared/tspl.ts; 0 bit = black dot). */
   bitmap: string;
   width: number;
   height: number;

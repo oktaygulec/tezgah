@@ -4,6 +4,15 @@ import { parseProductCsv } from "../shared/csv";
 import { lineTotal, MAX_QUANTITY } from "../shared/order";
 import { MAX_STOCK_QUANTITY, type StockReason } from "../shared/stock";
 import { istanbulDayRange } from "../shared/time";
+import {
+  DEFAULT_LABEL_TYPE,
+  FOLDED_LABEL_TYPE,
+  LABEL_LAYOUTS,
+  sizeText,
+  validateLabelType,
+  type LabelType,
+  type LabelTypeInput,
+} from "../shared/labelTypes";
 import { barcodeError, categoryNameError, costKurusError, heliumKurusError, nameError, priceKurusError } from "../shared/validate";
 import {
   DEFAULT_SETTINGS,
@@ -115,20 +124,69 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+-- 1.10: label types. "data" holds the fields of LabelTypeInput except the name, as JSON.
+CREATE TABLE IF NOT EXISTS label_types (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  data TEXT NOT NULL
+);
 `;
 
 export function openDatabase(file: string): Database {
   const db = new Database(file, { create: true, strict: true });
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA busy_timeout = 5000");
-  const newCategoriesTable = !db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'categories'").get();
+  const hasTable = (name: string) => !!db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  const newCategoriesTable = !hasTable("categories");
+  const newLabelTypesTable = !hasTable("label_types");
   db.exec(SCHEMA);
   migrate(db);
   // The first start with categories (new database, or an update from 1.4 or older) adds two categories.
   if (newCategoriesTable) {
     db.query("INSERT INTO categories (name, helium_pricing) VALUES ('Balon', 1), ('Diğer', 0)").run();
   }
+  if (newLabelTypesTable) seedLabelTypes(db);
   return db;
+}
+
+/**
+ * The first start with label types (new database, or an update from 1.9 or older): the old single label
+ * settings become the first label type, so nothing changes for the user. A second type is added for
+ * folded jewelry labels. The old setting rows are kept, so an older Tezgah can still read them.
+ */
+function seedLabelTypes(db: Database) {
+  const old: Record<string, unknown> = {};
+  for (const row of db.query("SELECT key, value FROM settings").all() as { key: string; value: string }[]) {
+    try {
+      old[row.key] = JSON.parse(row.value);
+    } catch {
+      // ignore a broken value: the default is used
+    }
+  }
+  const pick = <T,>(key: string, fallback: T): T => (typeof old[key] === typeof fallback ? (old[key] as T) : fallback);
+  const d = DEFAULT_LABEL_TYPE;
+  const width = pick("label_width_mm", d.width_mm);
+  const height = pick("label_height_mm", d.height_mm);
+  const first: LabelTypeInput = {
+    ...d,
+    name: `Standart ${sizeText(width, height)}`,
+    width_mm: width,
+    height_mm: height,
+    paper_width_mm: width,
+    gap_mm: pick("label_gap_mm", d.gap_mm),
+    margin_mm: pick("label_margin_mm", d.margin_mm),
+    show_name: pick("show_name", d.show_name),
+    show_price: pick("show_price", d.show_price),
+    barcode_height_mm: pick("barcode_height_mm", d.barcode_height_mm),
+    name_font_pt: pick("name_font_pt", d.name_font_pt),
+    price_font_pt: pick("price_font_pt", d.price_font_pt),
+    digits_font_pt: pick("digits_font_pt", d.digits_font_pt),
+  };
+  db.transaction(() => {
+    const id = insertLabelType(db, first);
+    insertLabelType(db, FOLDED_LABEL_TYPE);
+    db.query("INSERT INTO settings (key, value) VALUES ('label_type_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(id));
+  })();
 }
 
 /** Brings a database made by an older version up to date. */
@@ -606,9 +664,100 @@ export function saveSettings(db: Database, input: unknown): Settings {
   if (typeof merged.shop_name === "string") merged.shop_name = merged.shop_name.trim();
   const error = validateSettings(merged);
   if (error) throw new HttpError(400, error);
+  if (merged.label_type_id !== 0 && !findLabelType(db, merged.label_type_id)) throw new HttpError(400, "Etiket tipi bulunamadı.");
   const upsert = db.query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   db.transaction(() => {
     for (const [key, value] of Object.entries(merged)) upsert.run(key, JSON.stringify(value));
   })();
   return merged;
+}
+
+// ---------- label types ----------
+
+type LabelTypeRow = { id: number; name: string; data: string };
+
+function rowToLabelType(row: LabelTypeRow): LabelType {
+  let data: Record<string, unknown> = {};
+  try {
+    data = JSON.parse(row.data) as Record<string, unknown>;
+  } catch {
+    console.error(`Etiket tipi okunamadı, varsayılan değerler kullanılıyor: ${row.id}`);
+  }
+  // Fields added later get their default value.
+  const type: Record<string, unknown> = { ...DEFAULT_LABEL_TYPE };
+  for (const key of Object.keys(DEFAULT_LABEL_TYPE)) if (key !== "name" && key in data) type[key] = data[key];
+  return { ...(type as unknown as LabelTypeInput), id: row.id, name: row.name };
+}
+
+function labelTypeData(t: LabelTypeInput): string {
+  const { name: _name, ...rest } = t;
+  return JSON.stringify(rest);
+}
+
+function insertLabelType(db: Database, t: LabelTypeInput): number {
+  return Number(db.query("INSERT INTO label_types (name, data) VALUES (?, ?)").run(t.name, labelTypeData(t)).lastInsertRowid);
+}
+
+export function listLabelTypes(db: Database): LabelType[] {
+  return (db.query("SELECT * FROM label_types ORDER BY id").all() as LabelTypeRow[]).map(rowToLabelType);
+}
+
+function findLabelType(db: Database, id: number): LabelType | null {
+  const row = db.query("SELECT * FROM label_types WHERE id = ?").get(id) as LabelTypeRow | null;
+  return row ? rowToLabelType(row) : null;
+}
+
+export function getLabelType(db: Database, id: number): LabelType {
+  const type = findLabelType(db, id);
+  if (!type) throw new HttpError(404, "Etiket tipi bulunamadı.");
+  return type;
+}
+
+/** The label type of the last choice (settings.label_type_id), or the first one. */
+export function currentLabelType(db: Database): LabelType {
+  const chosen = findLabelType(db, getSettings(db).label_type_id);
+  if (chosen) return chosen;
+  const first = listLabelTypes(db)[0];
+  if (!first) throw new HttpError(400, "Hiç etiket tipi yok. Ayarlar ekranında bir etiket tipi ekleyin.");
+  return first;
+}
+
+/** Checks a label type from the page; fields that are missing keep the value of `base`. */
+export function validateLabelTypeInput(db: Database, input: unknown, base: LabelTypeInput = DEFAULT_LABEL_TYPE, exceptId?: number): LabelTypeInput {
+  if (!input || typeof input !== "object") throw new HttpError(400, "Etiket tipi verisi hatalı.");
+  const raw = input as Record<string, unknown>;
+  const t: Record<string, unknown> = { ...base };
+  for (const key of Object.keys(DEFAULT_LABEL_TYPE)) if (key in raw) t[key] = raw[key];
+  if (typeof t.name === "string") t.name = t.name.trim();
+  if (!LABEL_LAYOUTS.includes(t.layout as LabelTypeInput["layout"])) throw new HttpError(400, "Etiket düzeni hatalı.");
+  const type = t as unknown as LabelTypeInput;
+  const error = validateLabelType(type);
+  if (error) throw new HttpError(400, error);
+  const same = db.query("SELECT id FROM label_types WHERE lower(name) = lower(?) AND id != ?").get(type.name, exceptId ?? 0);
+  if (same) throw new HttpError(409, `"${type.name}" adında bir etiket tipi zaten var.`);
+  return type;
+}
+
+export function createLabelType(db: Database, input: unknown): LabelType {
+  return getLabelType(db, insertLabelType(db, validateLabelTypeInput(db, input)));
+}
+
+export function updateLabelType(db: Database, id: number, input: unknown): LabelType {
+  const t = validateLabelTypeInput(db, input, getLabelType(db, id), id);
+  db.query("UPDATE label_types SET name = ?, data = ? WHERE id = ?").run(t.name, labelTypeData(t), id);
+  return getLabelType(db, id);
+}
+
+/** Deletes a label type. The last one cannot be deleted. If it was the chosen type, the first one is chosen. */
+export function deleteLabelType(db: Database, id: number): void {
+  getLabelType(db, id);
+  const count = (db.query("SELECT COUNT(*) AS n FROM label_types").get() as { n: number }).n;
+  if (count <= 1) throw new HttpError(409, "Son etiket tipi silinemez. En az bir etiket tipi kalmalı.");
+  db.transaction(() => {
+    db.query("DELETE FROM label_types WHERE id = ?").run(id);
+    if (getSettings(db).label_type_id === id) {
+      const first = (db.query("SELECT id FROM label_types ORDER BY id LIMIT 1").get() as { id: number }).id;
+      db.query("UPDATE settings SET value = ? WHERE key = 'label_type_id'").run(String(first));
+    }
+  })();
 }

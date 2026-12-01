@@ -162,24 +162,82 @@ Aynı pencerede **Stok geçmişi** görünür: her satış, iptal, giriş ve say
 
 CSV düğmeleri şimdilik gizlidir. Stoğu **Stok Girişi** ekranından veya ürünün **Stok** düğmesinden değiştirin.
 
+## Etiket tipleri
+
+Dükkanda birden çok etiket rulosu olabilir. Örnek: barkodlu ürün etiketi ve küçük takı etiketi. Her rulo için **Ayarlar → Etiket tipleri** bölümünde bir etiket tipi kaydedin.
+
+İlk açılışta iki tip vardır:
+
+- **Standart 40×30**: ürün adı, fiyat ve barkod. Eski sürümdeki etiket ayarlarınız bu tipe taşınır. Tipin adında sizin etiket ölçünüz yazar.
+- **Takı 45×10 (katlanır)**: kuyruklu takı etiketi. Basılan kısım iki yarımdır. Fiyat her iki yarıma büyük ve kalın basılır. Etiket ürünün etrafında katlanınca fiyat iki yüzde de görünür.
+
+Bir etiket tipini değiştirmek için:
+
+1. **Ayarlar** sekmesini açın.
+2. **Etiket tipleri** bölümündeki listeden tipi seçin.
+3. Ölçüleri ve seçenekleri değiştirin. Önizleme hemen değişir.
+4. **Kaydet** düğmesine basın.
+
+Yeni bir tip eklemek için **Yeni tip** düğmesine basın. Program açık tipin bir kopyasını ekler. Adını ve ölçülerini değiştirip **Kaydet** düğmesine basın. **Sil** düğmesi açık tipi siler. Son kalan tip silinemez.
+
+Etiket tipinin kutuları:
+
+- **Düzen**: **Standart** (ad, fiyat, barkod) veya **Katlanır** (iki yarım, takı etiketi). Katlanır etikette barkod yoktur. **Ürün adını göster** işaretliyse ürün adı fiyatın üstüne küçük yazılır.
+- **Etiket genişliği** ve **Etiket yüksekliği**: basılan kısmın ölçüsü. Katlanır etikette genişlik iki yarımın toplamıdır. Örnek: 45 ve 10.
+- **Rulo genişliği**: arka kağıdın tüm genişliği. Kuyruklu etikette kuyruk da dahildir. Normal etikette etiket genişliği ile aynıdır.
+- **Etiketin soldan uzaklığı**: rulonun sol kenarından basılan kısmın sol kenarına olan uzaklık. Basılan kısım en soldaysa 0 yazın.
+- **Etiketler arası boşluk**: iki etiket arasındaki boşluk (çoğu ruloda 2 veya 3).
+
+Kuyruklu takı etiketi için rulonun genişliğini cetvelle ölçün. Bu değeri **Rulo genişliği** kutusuna yazın. Yazıcı etiketi rulonun ortasına göre yerleştirir. Rulo genişliği yanlışsa fiyat kuyruğa kayar.
+
+Önizlemede kuyruk çizgili gri görünür. Kırmızı kesik çizgi katlama yeridir. Bu işaretler yazdırılmaz.
+
 ## Yazıcıyı ayarlama (bir kez yapılır)
 
 Tezgah etiketleri yazıcıya doğrudan gönderir. Yazdırma penceresi açılmaz. Kağıt boyutu ve yön ayarı gerekmez.
 
 1. **Ayarlar** sekmesini açın.
-2. **Etiket genişliği** ve **Etiket yüksekliği** kutularına rulodaki etiketin ölçüsünü yazın. Örnek: 60 ve 30.
+2. **Etiket tipleri** bölümünde rulonuzun tipini seçin. Ölçülerini kontrol edin.
 3. **Etiket yazıcısı** listesinden yazıcıyı seçin. Örnek: **Xprinter XP-470B**.
-4. **Kaydet ve deneme etiketi yazdır** düğmesine basın.
-5. Çıkan etiketi kontrol edin:
+4. **Yazıcı dili** kutusundan yazıcının dilini seçin:
+   - **TSPL**: Xprinter, TSC ve benzerleri.
+   - **PPLA**: Argox yazıcılar. Örnek: Argox OS-214EX.
+5. **Kaydet ve deneme etiketi yazdır** düğmesine basın. Program açık etiket tipinden bir deneme etiketi yazdırır.
+6. Çıkan etiketi kontrol edin:
    - Baskı ters ise **Etiketi 180° çevir** kutusunu işaretleyin.
    - Baskı kaymış ise **Sağa kaydır** veya **Aşağı kaydır** değerini değiştirin. Eksi değer sola veya yukarı kaydırır.
    - Baskı soluk ise **Baskı koyuluğu** değerini artırın (en çok 15).
-   - Etiketin yarısına basıyorsa veya etiket atlıyorsa **Etiketler arası boşluk** değerini değiştirin (çoğu ruloda 2 veya 3).
-6. Etiket düzgün çıkana kadar 4. ve 5. adımları tekrarlayın.
+   - Etiketin yarısına basıyorsa veya etiket atlıyorsa etiket tipindeki **Etiketler arası boşluk** değerini değiştirin.
+7. Etiket düzgün çıkana kadar 5. ve 6. adımları tekrarlayın.
 
 Yazıcı listede yoksa yazıcıyı açın, USB kablosunu kontrol edin ve **Yenile** düğmesine basın.
 
-Bu yöntem TSPL dilini anlayan termal yazıcılar içindir (Xprinter, TSC ve benzerleri). Yazıcı başka bir dil kullanıyorsa listeden **Yazıcı yok** seçeneğini seçin. Bu durumda Tezgah tarayıcının yazdırma penceresini kullanır.
+Yazıcı TSPL veya PPLA dilini anlamıyorsa listeden **Yazıcı yok** seçeneğini seçin. Bu durumda Tezgah tarayıcının yazdırma penceresini kullanır.
+
+### Argox yazıcı (PPLA) hiçbir şey basmıyorsa
+
+Argox OS-214EX üç dil bilir: PPLA, PPLB ve PPLZ. Tezgah PPLA gönderir.
+
+1. **Ayarlar → Yazıcı dili** kutusunda **PPLA (Argox)** seçili olsun.
+2. Windows'ta yazıcıyı Argox sitesindeki Argox (Seagull) sürücüsüyle kurun. Sürücüde **PPLA** modelini seçin. Örnek: **Argox OS-214EX PPLA**. Tezgah veriyi sürücüye "RAW" (ham) olarak gönderir. Bu nedenle sürücünün kağıt ve yön ayarları etiketi değiştirmez. Ama yazıcı adı ve bağlantı noktası (USB) doğru olmalıdır.
+3. Yazıcı PPLB veya PPLZ modundaysa PPLA'ya geçirin. Yazıcının modunu Argox Printer Utility programı veya yazıcının ayar sayfası gösterir. Ayar sayfası için kalibrasyon adımlarına bakın.
+4. Etiket boşluğu sensörünü kalibre edin. Rulo her değiştiğinde bunu yapın:
+   1. Yazıcıyı kapatın.
+   2. **FEED** düğmesine basılı tutun ve yazıcıyı açın.
+   3. Motor çalışınca düğmeyi bırakın.
+   4. Yazıcı birkaç etiket çeker, boşluğu ölçer ve bir ayar sayfası basar. Ayar sayfasında yazıcının dili de yazar.
+   5. PPLB modunda yazıcı sonra "dump" (döküm) moduna geçer. Bu moddan çıkmak için **FEED** düğmesine bir kez basın.
+5. Kuyruklu takı etiketinde sensör basılan kısmın altında olmalıdır, kuyruğun altında değil. OS-214EX'in sensörü kaydırılabilir.
+6. **Kaydet ve deneme etiketi yazdır** düğmesine basın.
+
+Baskı çıkıyor ama yeri yanlışsa:
+
+- Baskı sola veya sağa çok kaymışsa **Rulo yazıcıda ortada duruyor (Argox)** kutusunu değiştirin. PPLA'da etiket genişliği komutu yoktur. Kutu işaretliyse Tezgah görüntüyü baskı kafasının ortasına kaydırır. **Baskı kafası genişliği** OS-214EX için 108 mm'dir.
+- Küçük kaymalar için **Sağa kaydır** ve **Aşağı kaydır** değerlerini kullanın.
+- Baskı baş aşağı ise **Etiketi 180° çevir** kutusunu işaretleyin.
+- Etiket tamamen siyah çıkarsa bu sorunu bildirin. Bu durumda yazıcı görüntüyü ters renkte okuyor demektir.
+
+Bu yazıcıda **Etiketler arası boşluk** değeri kullanılmaz. Yazıcı boşluğu kalibrasyonla kendisi bulur.
 
 ## Raporlar
 
@@ -206,11 +264,14 @@ Kâr, satış anındaki alış fiyatıyla hesaplanır. Alış fiyatı girilmemi�
 ## Etiket yazdırma
 
 1. **Yönetim → Etiket** ekranını açın. Ya da **Ürünler** ekranında ürünün **Barkod yazdır** düğmesine basın.
-2. Etiketlenecek ürünlerin kutusunu işaretleyin.
-3. Her ürün için kaç etiket istediğinizi yazın.
-4. **Yazdır** düğmesine basın.
+2. Sağdaki **Etiket tipi** kutusundan yazıcıdaki rulonun tipini seçin. Örnek: **Takı 45×10 (katlanır)**. Program son seçimi hatırlar.
+3. Etiketlenecek ürünlerin kutusunu işaretleyin.
+4. Her ürün için kaç etiket istediğinizi yazın.
+5. **Yazdır** düğmesine basın.
 
 Etiketler hemen yazıcıdan çıkar. Önizleme, yazıcıdan çıkacak etiketin aynısıdır.
+
+**Toplu Fiyat** ekranındaki **Etiketleri Yazdır** düğmesi de bu ekranı açar. Yazdırmadan önce etiket tipini kontrol edin.
 
 Balon etiketinde fiyatın altında küçük bir satır daha vardır: **Helyumlu** fiyat.
 

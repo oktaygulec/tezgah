@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { backupDatabase, pruneBackups } from "../src/server/backup";
 import * as repo from "../src/server/db";
+import { DEFAULT_LABEL_TYPE, FOLDED_LABEL_TYPE } from "../src/shared/labelTypes";
 import { DEFAULT_SETTINGS } from "../src/shared/types";
 
 const fresh = () => repo.openDatabase(":memory:");
@@ -105,13 +106,97 @@ describe("CSV import", () => {
 describe("settings", () => {
   test("defaults, save and validation", () => {
     const db = fresh();
-    expect(repo.getSettings(db)).toEqual(DEFAULT_SETTINGS);
-    expect(repo.saveSettings(db, { label_width_mm: 50, unknown_key: 1 }).label_width_mm).toBe(50);
-    expect(repo.getSettings(db).label_width_mm).toBe(50);
-    expect(() => repo.saveSettings(db, { label_width_mm: 2 })).toThrow("genişliği");
+    const first = repo.listLabelTypes(db)[0]!;
+    // A new database chooses its first label type.
+    expect(repo.getSettings(db)).toEqual({ ...DEFAULT_SETTINGS, label_type_id: first.id });
+    expect(repo.saveSettings(db, { print_offset_x_mm: 2.5, unknown_key: 1 }).print_offset_x_mm).toBe(2.5);
+    expect(repo.getSettings(db).print_offset_x_mm).toBe(2.5);
+    expect(repo.getSettings(db)).not.toHaveProperty("unknown_key");
     expect(() => repo.saveSettings(db, { print_density: 7.5 })).toThrow("tam sayı");
     expect(() => repo.saveSettings(db, { print_offset_x_mm: -11 })).toThrow("Sağa kaydır");
-    expect(repo.saveSettings(db, { printer_name: "Xprinter XP-470B", print_rotate_180: true }).printer_name).toBe("Xprinter XP-470B");
+    expect(() => repo.saveSettings(db, { printer_language: "zpl" })).toThrow("Yazıcı dili");
+    expect(() => repo.saveSettings(db, { label_type_id: 999 })).toThrow("Etiket tipi bulunamadı");
+    expect(repo.saveSettings(db, { printer_name: "Argox OS-214EX PPLA", printer_language: "ppla" }).printer_language).toBe("ppla");
+  });
+});
+
+describe("label types", () => {
+  test("a new database has a standard and a folded type", () => {
+    const db = fresh();
+    const types = repo.listLabelTypes(db);
+    expect(types.map((t) => t.name)).toEqual(["Standart 40×30", "Takı 45×10 (katlanır)"]);
+    expect(types[0]).toMatchObject({ ...DEFAULT_LABEL_TYPE, id: types[0]!.id });
+    expect(types[1]).toMatchObject({ ...FOLDED_LABEL_TYPE, id: types[1]!.id });
+    expect(repo.currentLabelType(db).id).toBe(types[0]!.id);
+  });
+
+  test("an update from 1.9 turns the old label settings into the first type", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tezgah-test-"));
+    const file = path.join(dir, "tezgah.db");
+    // A 1.9 database: the label settings are rows in the settings table.
+    const old = new Database(file, { create: true });
+    old.run("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    const rows: Record<string, unknown> = {
+      label_width_mm: 60,
+      label_height_mm: 30,
+      label_margin_mm: 2,
+      label_gap_mm: 3,
+      show_name: false,
+      barcode_height_mm: 12,
+      price_font_pt: 20,
+      printer_name: "Xprinter XP-470B",
+      print_density: 10,
+    };
+    for (const [key, value] of Object.entries(rows)) old.query("INSERT INTO settings VALUES (?, ?)").run(key, JSON.stringify(value));
+    old.close();
+
+    const db = repo.openDatabase(file);
+    const [first, second] = repo.listLabelTypes(db);
+    expect(first).toMatchObject({
+      name: "Standart 60×30",
+      layout: "standart",
+      width_mm: 60,
+      height_mm: 30,
+      paper_width_mm: 60,
+      print_x_mm: 0,
+      margin_mm: 2,
+      gap_mm: 3,
+      show_name: false,
+      show_price: true,
+      barcode_height_mm: 12,
+      name_font_pt: 8,
+      price_font_pt: 20,
+      digits_font_pt: 7,
+    });
+    expect(second!.name).toBe("Takı 45×10 (katlanır)");
+    const settings = repo.getSettings(db);
+    expect(settings).toMatchObject({ label_type_id: first!.id, printer_name: "Xprinter XP-470B", print_density: 10, printer_language: "tspl" });
+    db.close();
+    // A second start does not add the types again.
+    const again = repo.openDatabase(file);
+    expect(repo.listLabelTypes(again)).toHaveLength(2);
+    again.close();
+  });
+
+  test("create, update, validation and delete", () => {
+    const db = fresh();
+    const [standard, folded] = repo.listLabelTypes(db);
+    const created = repo.createLabelType(db, { ...FOLDED_LABEL_TYPE, name: "  Küpe 30×8  ", width_mm: 30, height_mm: 8, paper_width_mm: 70 });
+    expect(created).toMatchObject({ name: "Küpe 30×8", width_mm: 30, paper_width_mm: 70, layout: "katlanir" });
+    // Missing fields keep their value.
+    expect(repo.updateLabelType(db, created.id, { gap_mm: 3 })).toMatchObject({ name: "Küpe 30×8", gap_mm: 3, width_mm: 30 });
+    expect(() => repo.updateLabelType(db, created.id, { name: "standart 40×30" })).toThrow("zaten var");
+    expect(() => repo.updateLabelType(db, created.id, { paper_width_mm: 20 })).toThrow("Rulo genişliği");
+    expect(() => repo.updateLabelType(db, created.id, { layout: "yan" })).toThrow("düzeni");
+    expect(() => repo.createLabelType(db, { name: "" })).toThrow("ad verin");
+    expect(() => repo.updateLabelType(db, 999, { gap_mm: 3 })).toThrow("bulunamadı");
+
+    // Deleting the chosen type chooses the first remaining one.
+    repo.saveSettings(db, { label_type_id: created.id });
+    repo.deleteLabelType(db, created.id);
+    expect(repo.getSettings(db).label_type_id).toBe(standard!.id);
+    repo.deleteLabelType(db, folded!.id);
+    expect(() => repo.deleteLabelType(db, standard!.id)).toThrow("Son etiket tipi");
   });
 });
 
