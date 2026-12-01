@@ -1,13 +1,17 @@
 // Sales reports and the low-stock list. Cancelled orders are left out of every sales number.
+// Revenue is the net amount paid. The cart discount of an order is spread over its lines in proportion
+// to their net line totals (spreadKurus: largest remainder, ties to the earlier line), so the profit and
+// the per-product figures of an order add up to exactly what the customer paid.
 
 import type { Database } from "bun:sqlite";
+import { spreadKurus } from "../shared/discount";
 import { bucketKey, bucketsFor, istanbulMidnightUtc, periodFor, shiftPeriod, type Period, type PeriodKind } from "../shared/report";
 import { PAYMENT_TYPES, type LowStockItem, type PaymentTotal, type PaymentType, type ReportTotals, type SalesReport, type TopProduct } from "../shared/types";
 import { HttpError, isPaymentType } from "./db";
 
 const KINDS: PeriodKind[] = ["day", "week", "month", "year"];
 
-interface SaleLine {
+export interface SaleLine {
   order_id: number;
   created_at: string;
   payment_type: PaymentType | null;
@@ -15,35 +19,67 @@ interface SaleLine {
   name: string;
   barcode: string;
   quantity: number;
+  /** Unit price × quantity, before discounts. */
   line_total_kurus: number;
   unit_cost_kurus: number | null;
+  /** Line discount + this line's part of the cart discount (0 for old orders). */
+  discount_kurus: number;
+  /** What the customer paid for this line: line total − discount_kurus. */
+  paid_kurus: number;
+}
+
+type SaleRow = Omit<SaleLine, "discount_kurus" | "paid_kurus"> & { line_discount_kurus: number | null; cart_discount_kurus: number | null };
+
+/**
+ * Adds the paid amount to each line. Rows must be grouped by order, lines in their saved order.
+ * The cart discount of an order is spread over its lines in proportion to their net line totals.
+ */
+export function withPaidAmounts(rows: readonly SaleRow[]): SaleLine[] {
+  const out: SaleLine[] = [];
+  for (let start = 0; start < rows.length; ) {
+    let end = start;
+    while (end < rows.length && rows[end]!.order_id === rows[start]!.order_id) end++;
+    const group = rows.slice(start, end);
+    const nets = group.map((r) => r.line_total_kurus - (r.line_discount_kurus ?? 0));
+    const shares = spreadKurus(group[0]!.cart_discount_kurus ?? 0, nets);
+    group.forEach(({ line_discount_kurus, cart_discount_kurus: _, ...r }, i) => {
+      const discount = (line_discount_kurus ?? 0) + shares[i]!;
+      out.push({ ...r, discount_kurus: discount, paid_kurus: r.line_total_kurus - discount });
+    });
+    start = end;
+  }
+  return out;
 }
 
 function salesBetween(db: Database, p: Period): SaleLine[] {
-  return db
+  const rows = db
     .query(
       `SELECT o.id AS order_id, o.created_at, o.payment_type, l.product_id, COALESCE(pr.name, l.name) AS name,
-              COALESCE(pr.barcode, l.barcode) AS barcode, l.quantity, l.line_total_kurus, l.unit_cost_kurus
+              COALESCE(pr.barcode, l.barcode) AS barcode, l.quantity, l.line_total_kurus, l.unit_cost_kurus,
+              l.discount_kurus AS line_discount_kurus, o.cart_discount_kurus
        FROM order_lines l
        JOIN orders o ON o.id = l.order_id
        LEFT JOIN products pr ON pr.id = l.product_id
-       WHERE o.cancelled_at IS NULL AND o.created_at >= ? AND o.created_at < ?`,
+       WHERE o.cancelled_at IS NULL AND o.created_at >= ? AND o.created_at < ?
+       ORDER BY o.id, l.id`,
     )
-    .all(istanbulMidnightUtc(p.start), istanbulMidnightUtc(p.end)) as SaleLine[];
+    .all(istanbulMidnightUtc(p.start), istanbulMidnightUtc(p.end)) as SaleRow[];
+  return withPaidAmounts(rows);
 }
 
-/** Profit of one line, or null when the purchase price was not known at sale time. */
-const lineProfit = (l: SaleLine) => (l.unit_cost_kurus === null ? null : l.line_total_kurus - l.unit_cost_kurus * l.quantity);
+/** Profit of one line (net of all discounts), or null when the purchase price was not known at sale time. */
+const lineProfit = (l: SaleLine) => (l.unit_cost_kurus === null ? null : l.paid_kurus - l.unit_cost_kurus * l.quantity);
 
 export function totalsOf(lines: SaleLine[]): Omit<ReportTotals, "cancelled_orders" | "cancelled_kurus"> {
-  const totals = { revenue_kurus: 0, cost_kurus: 0, profit_kurus: 0, unknown_cost_revenue_kurus: 0, orders: 0, pieces: 0 };
+  const totals = { revenue_kurus: 0, discount_kurus: 0, cost_kurus: 0, profit_kurus: 0, unknown_cost_revenue_kurus: 0, orders: 0, pieces: 0 };
   const orders = new Set<number>();
   for (const l of lines) {
     orders.add(l.order_id);
-    totals.revenue_kurus += l.line_total_kurus;
+    totals.revenue_kurus += l.paid_kurus;
+    totals.discount_kurus += l.discount_kurus;
     totals.pieces += l.quantity;
     const profit = lineProfit(l);
-    if (profit === null) totals.unknown_cost_revenue_kurus += l.line_total_kurus;
+    if (profit === null) totals.unknown_cost_revenue_kurus += l.paid_kurus;
     else {
       totals.cost_kurus += l.unit_cost_kurus! * l.quantity;
       totals.profit_kurus += profit;
@@ -68,7 +104,7 @@ export function paymentsOf(lines: SaleLine[]): PaymentTotal[] {
   for (const l of lines) {
     const r = row(l.payment_type);
     r.ids.add(l.order_id);
-    r.revenue_kurus += l.line_total_kurus;
+    r.revenue_kurus += l.paid_kurus;
     r.profit_kurus += lineProfit(l) ?? 0;
   }
   return [...rows.values()].map(({ ids, ...r }) => ({ ...r, orders: ids.size }));
@@ -117,7 +153,7 @@ export function salesReport(db: Database, kind: string, date: string, paymentFil
     const key = bucketKey(period.kind, l.created_at);
     const b = byKey.get(key);
     if (!b) continue;
-    b.revenue_kurus += l.line_total_kurus;
+    b.revenue_kurus += l.paid_kurus;
     b.profit_kurus += lineProfit(l) ?? 0;
     b.pieces += l.quantity;
     if (!ordersPerBucket.has(key)) ordersPerBucket.set(key, new Set());
@@ -134,7 +170,7 @@ export function salesReport(db: Database, kind: string, date: string, paymentFil
       top.set(l.product_id, t);
     }
     t.pieces += l.quantity;
-    t.revenue_kurus += l.line_total_kurus;
+    t.revenue_kurus += l.paid_kurus;
     const profit = lineProfit(l);
     if (profit === null) t.unknown_cost = true;
     else t.profit_kurus += profit;

@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import { nextInStoreEan13 } from "../shared/barcode";
 import { parseProductCsv } from "../shared/csv";
-import { lineTotal, MAX_QUANTITY } from "../shared/order";
+import { discountShapeError, normalizeDiscount, type Discount } from "../shared/discount";
+import { lineTotal, MAX_QUANTITY, priceOrder } from "../shared/order";
 import { MAX_STOCK_QUANTITY, type StockReason } from "../shared/stock";
 import { istanbulDayRange } from "../shared/time";
 import { barcodeError, categoryNameError, costKurusError, heliumKurusError, nameError, priceKurusError } from "../shared/validate";
@@ -63,7 +64,10 @@ CREATE TABLE IF NOT EXISTS orders (
   total_kurus INTEGER NOT NULL,
   created_at TEXT NOT NULL,
   payment_type TEXT CHECK (payment_type IN ('nakit', 'kart')),
-  cancelled_at TEXT
+  cancelled_at TEXT,
+  cart_discount_kind TEXT CHECK (cart_discount_kind IN ('percent', 'amount')),
+  cart_discount_value INTEGER CHECK (cart_discount_value >= 0),
+  cart_discount_kurus INTEGER CHECK (cart_discount_kurus >= 0)
 );
 CREATE INDEX IF NOT EXISTS orders_created_at ON orders(created_at);
 CREATE TABLE IF NOT EXISTS order_lines (
@@ -76,7 +80,10 @@ CREATE TABLE IF NOT EXISTS order_lines (
   unit_cost_kurus INTEGER,
   quantity INTEGER NOT NULL CHECK (quantity > 0),
   line_total_kurus INTEGER NOT NULL,
-  helium INTEGER NOT NULL DEFAULT 0
+  helium INTEGER NOT NULL DEFAULT 0,
+  discount_kind TEXT CHECK (discount_kind IN ('percent', 'amount')),
+  discount_value INTEGER CHECK (discount_value >= 0),
+  discount_kurus INTEGER CHECK (discount_kurus >= 0)
 );
 CREATE INDEX IF NOT EXISTS order_lines_order ON order_lines(order_id);
 CREATE INDEX IF NOT EXISTS order_lines_product ON order_lines(product_id);
@@ -147,6 +154,15 @@ function migrate(db: Database) {
   if (!has("order_lines", "helium")) db.run("ALTER TABLE order_lines ADD COLUMN helium INTEGER NOT NULL DEFAULT 0");
   // added in 1.9.0; older orders keep NULL (no payment type)
   if (!has("orders", "payment_type")) db.run("ALTER TABLE orders ADD COLUMN payment_type TEXT CHECK (payment_type IN ('nakit', 'kart'))");
+  // added in 1.10.0: discounts (indirim). Older orders and lines keep NULL (no discount).
+  // Line: kind, value (percent in hundredths of a percent, amount in kuruş), discount in kuruş.
+  if (!has("order_lines", "discount_kind")) db.run("ALTER TABLE order_lines ADD COLUMN discount_kind TEXT CHECK (discount_kind IN ('percent', 'amount'))");
+  if (!has("order_lines", "discount_value")) db.run("ALTER TABLE order_lines ADD COLUMN discount_value INTEGER CHECK (discount_value >= 0)");
+  if (!has("order_lines", "discount_kurus")) db.run("ALTER TABLE order_lines ADD COLUMN discount_kurus INTEGER CHECK (discount_kurus >= 0)");
+  // Order: the cart discount, taken from the subtotal after the line discounts. total_kurus stays the net amount paid.
+  if (!has("orders", "cart_discount_kind")) db.run("ALTER TABLE orders ADD COLUMN cart_discount_kind TEXT CHECK (cart_discount_kind IN ('percent', 'amount'))");
+  if (!has("orders", "cart_discount_value")) db.run("ALTER TABLE orders ADD COLUMN cart_discount_value INTEGER CHECK (cart_discount_value >= 0)");
+  if (!has("orders", "cart_discount_kurus")) db.run("ALTER TABLE orders ADD COLUMN cart_discount_kurus INTEGER CHECK (cart_discount_kurus >= 0)");
 }
 
 const now = () => new Date().toISOString();
@@ -445,14 +461,31 @@ export function importProductsCsv(db: Database, text: string): ImportResult {
 
 // ---------- orders ----------
 
+/**
+ * Reads an optional discount from a client: missing or null = none, a value of 0 = none.
+ * A bad kind or value is a 400 error; `where` starts the message ("Sepet indirimi", a product name).
+ */
+function readDiscount(input: unknown, where: string): Discount | null {
+  if (input === undefined || input === null) return null;
+  const error = discountShapeError(input);
+  if (error) throw new HttpError(400, `${where}: ${error}`);
+  return normalizeDiscount(input as Discount);
+}
+
+/**
+ * Saves a new order. The server prices every line from the database and computes the line discounts,
+ * the cart discount and the total itself from the discount kind and value. Totals sent by the client
+ * are ignored. A price that changed after scanning is a 409; a discount that is too large is a 400.
+ */
 export function createOrder(db: Database, input: unknown): OrderWithLines {
   const lines = (input as { lines?: unknown })?.lines;
   if (!Array.isArray(lines) || lines.length === 0) throw new HttpError(400, "Sipariş boş.");
   const payment = (input as { payment_type?: unknown }).payment_type;
   if (!isPaymentType(payment)) throw new HttpError(400, "Ödeme türü seçilmedi.");
+  const cartDiscount = readDiscount((input as { cart_discount?: unknown }).cart_discount, "Sepet indirimi");
 
   return db.transaction(() => {
-    const priced: Omit<OrderLine, "id" | "order_id">[] = [];
+    const priced: (Omit<OrderLine, "id" | "order_id" | "discount_kind" | "discount_value" | "discount_kurus"> & { discount: Discount | null })[] = [];
     const changed: string[] = [];
     for (const raw of lines as NewOrderLine[]) {
       if (!Number.isSafeInteger(raw?.product_id) || !Number.isSafeInteger(raw?.quantity) || raw.quantity < 1 || raw.quantity > MAX_QUANTITY) {
@@ -464,6 +497,7 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
       if (helium && product.helium_price_kurus === null) {
         throw new HttpError(409, `${product.name} ürününün helyumlu fiyatı yok. Satırdaki "Helyumlu" işaretini kaldırın.`);
       }
+      const discount = readDiscount(raw.discount, product.name);
       const price = salePrice(product, helium);
       if (price !== raw.unit_price_kurus) changed.push(product.name);
       priced.push({
@@ -475,13 +509,16 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
         quantity: raw.quantity,
         line_total_kurus: lineTotal({ unit_price_kurus: price, quantity: raw.quantity }),
         helium: helium ? 1 : 0,
+        discount,
       });
     }
     if (changed.length > 0) {
       throw new HttpError(409, `Fiyatı değişen ürünler var: ${changed.join(", ")}. Fiyatlar güncellendi, kontrol edip tekrar tamamlayın.`);
     }
 
-    const total = priced.reduce((sum, l) => sum + l.line_total_kurus, 0);
+    const totals = priceOrder(priced, cartDiscount);
+    if (totals.errors.length > 0) throw new HttpError(400, totals.errors[0]!);
+    const total = totals.total_kurus;
     // The counter keeps order numbers unique even after the newest order is deleted.
     const { next } = db
       .query(
@@ -491,14 +528,22 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
       .get() as { next: number };
     db.query("INSERT INTO counters (name, value) VALUES ('order_no', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value").run(next);
     const order = db
-      .query("INSERT INTO orders (order_no, total_kurus, created_at, payment_type) VALUES (?, ?, ?, ?) RETURNING id")
-      .get(next, total, now(), payment) as { id: number };
+      .query(
+        `INSERT INTO orders (order_no, total_kurus, created_at, payment_type, cart_discount_kind, cart_discount_value, cart_discount_kurus)
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      )
+      .get(next, total, now(), payment, cartDiscount?.kind ?? null, cartDiscount?.value ?? null, cartDiscount ? totals.cart_discount_kurus : null) as { id: number };
     const insertLine = db.query(
-      `INSERT INTO order_lines (order_id, product_id, barcode, name, unit_price_kurus, unit_cost_kurus, quantity, line_total_kurus, helium)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO order_lines (order_id, product_id, barcode, name, unit_price_kurus, unit_cost_kurus, quantity, line_total_kurus, helium,
+                                discount_kind, discount_value, discount_kurus)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    for (const l of priced) {
-      insertLine.run(order.id, l.product_id, l.barcode, l.name, l.unit_price_kurus, l.unit_cost_kurus, l.quantity, l.line_total_kurus, l.helium);
+    for (const [i, l] of priced.entries()) {
+      const d = l.discount;
+      insertLine.run(
+        order.id, l.product_id, l.barcode, l.name, l.unit_price_kurus, l.unit_cost_kurus, l.quantity, l.line_total_kurus, l.helium,
+        d?.kind ?? null, d?.value ?? null, d ? totals.lines[i]!.line_discount_kurus : null,
+      );
       applyStockChange(db, l.product_id, -l.quantity, "sale", { orderNo: next });
     }
     return getOrder(db, order.id);
@@ -544,7 +589,9 @@ export function deleteOrder(db: Database, id: number): void {
 }
 
 const ORDER_SELECT = `
-  SELECT o.*, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count
+  SELECT o.*, (SELECT COUNT(*) FROM order_lines l WHERE l.order_id = o.id) AS line_count,
+         COALESCE(o.cart_discount_kurus, 0)
+           + (SELECT COALESCE(SUM(l.discount_kurus), 0) FROM order_lines l WHERE l.order_id = o.id) AS discount_kurus
   FROM orders o`;
 
 export const isPaymentType = (v: unknown): v is PaymentType => PAYMENT_TYPES.includes(v as PaymentType);

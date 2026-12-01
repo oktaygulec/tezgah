@@ -66,6 +66,39 @@ Balon kategorisindeki bir ürünün satırında **Helyumlu** kutusu vardır.
 
 **Ürün seç** penceresinde balonun iki düğmesi vardır: **Boş** ve **Helyumlu**. İstediğinize tıklayın.
 
+### İndirim
+
+İki tür indirim vardır. İkisi de yüzde (%) veya tutar (₺) olabilir.
+
+- **Satır indirimi:** tek bir satırın tutarından düşülür. Tutar = birim fiyat × adet.
+- **Sepet indirimi:** tüm sepetten düşülür. Satır indirimlerinden sonraki ara toplama uygulanır.
+
+Satıra indirim yapmak için:
+
+1. Satırdaki **İndirim** düğmesine basın.
+2. **Yüzde (%)** veya **Tutar (₺)** seçin.
+3. Değeri yazın. Örnek: `10` veya `7,5` (yüzde), `5` veya `2,50` (tutar).
+4. **Ödenecek** tutarı kontrol edin. **Enter**'a veya **Uygula** düğmesine basın.
+
+Hızlı yüzde düğmeleri (**%5**, **%10**, **%20** ve diğerleri) indirimi hemen uygular.
+
+Sepete indirim yapmak için alttaki **Sepet indirimi** düğmesine basın. Pencere aynıdır.
+
+İndirimi kaldırmak için aynı düğmeye basın. Sonra **İndirimi kaldır** düğmesine basın.
+
+Ekranın altında **Ara toplam**, **Satır indirimleri**, **Sepet indirimi** ve **TOPLAM** görünür. **Nakit** ve **Kredi Kartı** düğmeleri TOPLAM tutarını kaydeder.
+
+Kurallar:
+
+- Yüzde 0 ile 100 arasında olmalıdır. %100 ürünü bedava yapar.
+- Tutar indirimi satır tutarından veya ara toplamdan büyük olamaz. Toplam hiçbir zaman eksiye düşmez.
+- Yüzde indirimi adet değişince yeniden hesaplanır. Tutar indirimi aynı kalır.
+- Adedi azaltınca tutar indirimi satır tutarından büyük olursa düğme kırmızı olur. Program siparişi kaydetmez. İndirimi düzeltin.
+- Yüzde indirimi kuruşa yuvarlanır. Yarım kuruş müşteri lehine yukarı yuvarlanır.
+- Aynı ürünü tekrar okutursanız satır indirimi kalır.
+- Balonun **Helyumlu** kutusunu değiştirince satır indirimi kalır. İki satır birleşirse toplam indirim tutarı korunur. İki satırda aynı yüzde varsa yüzde kalır. Başka her durumda iki indirimin tutarı toplanır ve tutar indirimi olur.
+- Sepet boşalınca veya sipariş kaydedilince sepet indirimi silinir.
+
 Ürün kayıtlı değilse kısa bir uyarı sesi çıkar. Ekranda "Ürün bulunamadı" yazar. **Ürün Ekle** ile ürünü hemen kaydedebilirsiniz.
 
 Sayfa yenilenirse yarım kalan sipariş kaybolmaz.
@@ -193,6 +226,7 @@ Bu yöntem TSPL dilini anlayan termal yazıcılar içindir (Xprinter, TSC ve ben
 Rapor şunları gösterir:
 
 - **Ciro, brüt kâr, kâr marjı, alış maliyeti, sipariş sayısı, satılan adet, ortalama sepet, iptal edilen siparişler.** Her değerin altında önceki döneme göre değişim yazar.
+- **Verilen indirim:** dönemdeki satır ve sepet indirimlerinin toplamı. Ciro indirimden sonraki, müşterinin ödediği tutardır. Sepet indirimi kâr ve ürün cirosu için satırlara, satır tutarlarına göre paylaştırılır.
 - **Ödeme Türü:** nakit ve kredi kartı satışlarının sipariş sayısı, cirosu ve kârı. **Ciro payı** sütunu cironun yüzde kaçının bu ödeme türüyle geldiğini gösterir. Her değerin altında önceki döneme göre değişim yazar. Eski sürümde alınan siparişlerin ödeme türü yoktur. Bu siparişler **Belirtilmemiş** satırında görünür.
 - **Dağılım:** günlük raporda saatler, haftalık ve aylık raporda günler, yıllık raporda aylar.
 - **En çok satan ürünler:** adede, ciroya veya kâra göre sıralanır. Ayın en çok satan ürünü için **Ay** seçin.
@@ -221,6 +255,8 @@ Balon etiketinde fiyatın altında küçük bir satır daha vardır: **Helyumlu*
 **Satışlar** ekranı seçilen günün siparişlerini gösterir. Bu ekranın eski adı **Siparişler** idi. En yeni sipariş en üsttedir. Satırları görmek için siparişe tıklayın.
 
 **Ödeme** sütunu siparişin ödeme türünü gösterir: **Nakit** veya **Kredi Kartı**. Eski sürümde alınan siparişlerde **Belirtilmemiş** yazar.
+
+**Toplam** sütunu müşterinin ödediği tutarı gösterir. İndirimli siparişte altında **İndirim** tutarı yazar. Siparişe tıklayınca satır indirimleri, sepet indirimi ve ara toplam görünür. Eski sürümde alınan siparişlerde indirim yoktur.
 
 Sadece bir ödeme türünü görmek için **Ödeme** kutusundan **Nakit** veya **Kredi Kartı** seçin. **Tümü** bütün siparişleri gösterir. Üstteki toplam, listedeki siparişlerin toplamıdır.
 

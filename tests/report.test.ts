@@ -65,6 +65,7 @@ describe("sales report", () => {
     expect(r.period.label).toBe("Kasım 2026");
     expect(r.totals).toEqual({
       revenue_kurus: 3500,
+      discount_kurus: 0,
       cost_kurus: 1800,
       profit_kurus: 1200,
       unknown_cost_revenue_kurus: 500,
@@ -172,6 +173,7 @@ describe("sales report", () => {
     expect(all.totals.revenue_kurus).toBe(6000);
     expect(cash.totals).toEqual({
       revenue_kurus: 2500,
+      discount_kurus: 0,
       cost_kurus: 600,
       profit_kurus: 400,
       unknown_cost_revenue_kurus: 1500,

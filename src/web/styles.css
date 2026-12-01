@@ -340,3 +340,31 @@ button.fav-tile:hover { border-color: var(--primary); background: #eff6ff; }
 .price-old { color: var(--muted); text-decoration: line-through; }
 .price-arrow { color: var(--muted); }
 .price-new { font-weight: 700; color: var(--primary); }
+
+/* ----- 1.10: discounts (indirim) ----- */
+.line-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.btn-discount { color: var(--muted); }
+.btn-discount.on, .btn-cart-discount.on { background: #fef3c7; border-color: #f59e0b; color: var(--warning); }
+.btn-discount.invalid { background: #fee2e2; border-color: var(--danger); color: var(--danger); }
+.line-discount { color: var(--warning); font-weight: 700; }
+.sale-left { display: flex; gap: 10px; flex: none; }
+.sale-sum { display: flex; align-items: center; gap: 20px; min-width: 0; }
+.sale-breakdown { display: flex; flex-direction: column; gap: 1px; font-size: 16px; color: var(--muted); }
+.sale-breakdown-row { display: flex; justify-content: space-between; gap: 14px; white-space: nowrap; }
+.sale-breakdown-row span:last-child { font-weight: 700; color: var(--text); }
+.sale-breakdown-row.discount span:last-child { color: var(--warning); }
+.sale-breakdown-row.stock-low span:last-child { color: var(--danger); }
+.discount-form .discount-base { font-size: 20px; }
+.discount-current { font-size: 17px; }
+.discount-kinds { align-self: flex-start; }
+.discount-value-row { display: flex; align-items: center; gap: 8px; }
+.discount-input { width: 200px; font-size: 26px; font-weight: 700; text-align: right; }
+.discount-unit { font-size: 26px; font-weight: 700; color: var(--muted); }
+.discount-preview { font-size: 19px; min-height: 26px; }
+.discount-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.discount-quick .btn { min-width: 64px; }
+.discount-remove { margin-right: auto; }
+.order-sums { margin-top: 12px; display: flex; flex-direction: column; gap: 2px; align-items: flex-end; font-size: 17px; }
+.order-sums .sale-breakdown-row { min-width: 300px; }
+.order-sums + .order-total { margin-top: 4px; }
+.order-discount { color: var(--warning); font-size: 14px; font-weight: 600; }

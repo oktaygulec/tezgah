@@ -1,6 +1,7 @@
 // Raporlar: sales totals and gross profit per day / week / month / year, compared with the previous
 // period; sales by payment type; a breakdown table; best-selling products; current stock value;
-// products that did not sell. A payment filter (Tümü / Nakit / Kredi Kartı) limits the totals, the
+// products that did not sell. Revenue is the net amount paid; "Verilen indirim" shows the discounts given.
+// A payment filter (Tümü / Nakit / Kredi Kartı) limits the totals, the
 // breakdown and the best sellers to one payment type; the "Ödeme Türü" section and stock stay unfiltered.
 
 import { formatMoney } from "../../shared/money";
@@ -109,6 +110,8 @@ export function createReportsScreen(): Screen {
       "div",
       { class: "report-cards" },
       card("Ciro", formatMoney(t.revenue_kurus), changeBadge(t.revenue_kurus, p.revenue_kurus)),
+      // Discounts are already taken out of the revenue. No up/down colours: more discount is not "better".
+      card("Verilen indirim", formatMoney(t.discount_kurus), h("span", { class: "muted small" }, `Önceki dönem: ${formatMoney(p.discount_kurus)}`)),
       card("Brüt kâr", formatMoney(t.profit_kurus), m !== null && h("span", { class: "muted" }, `Kâr marjı ${pct(m)}`), changeBadge(t.profit_kurus, p.profit_kurus)),
       card("Alış maliyeti", formatMoney(t.cost_kurus)),
       card("Sipariş", String(t.orders), changeBadge(t.orders, p.orders)),

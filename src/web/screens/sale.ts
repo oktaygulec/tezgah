@@ -1,11 +1,15 @@
 // Satış: scan items (or pick a favorite with "Ürün seç") into an order, then complete it with a payment
 // type ("Nakit" or "Kredi Kartı" button) or cancel it.
 // Balloon lines have a "Helyumlu" box that switches the line to the helium price.
+// Discounts: each line has an "İndirim" button (percent or amount, taken from the line total) and the
+// footer has a "Sepet indirimi" button (taken from the subtotal after the line discounts).
 
+import { describeDiscount, discountShapeError, type Discount } from "../../shared/discount";
 import { formatMoney } from "../../shared/money";
-import { addToCart, lineTotal, MAX_QUANTITY, orderTotal, parseQuantity, setLineHelium, type CartLine } from "../../shared/order";
+import { addToCart, MAX_QUANTITY, parseQuantity, priceOrder, setLineDiscount, setLineHelium, type CartLine, type PricedLine } from "../../shared/order";
 import { paymentLabel, salePrice, type PaymentType, type Product } from "../../shared/types";
 import { api, ApiError, findProduct } from "../api";
+import { openDiscountDialog } from "../discountDialog";
 import { thumbnail } from "../image";
 import { openProductForm } from "../productForm";
 import { matchesSearch, sortByName } from "../search";
@@ -92,12 +96,29 @@ function loadCart(): CartLine[] {
   }
 }
 
+/** The cart discount is kept apart from the lines, so a cart saved by an older version still loads. */
+const CART_DISCOUNT_KEY = "tezgah.cartDiscount";
+
+function loadCartDiscount(): Discount | null {
+  const raw = localStorage.getItem(CART_DISCOUNT_KEY);
+  if (!raw) return null;
+  try {
+    const d = JSON.parse(raw);
+    return d === null || discountShapeError(d) ? null : (d as Discount);
+  } catch {
+    return null;
+  }
+}
+
 export function createSaleScreen(): Screen {
   let cart = loadCart();
+  let cartDiscount = loadCartDiscount();
 
   const notice = h("div", { class: "notice", hidden: true });
   const tbody = h("tbody");
   const total = h("div", { class: "sale-total" });
+  const breakdown = h("div", { class: "sale-breakdown" });
+  const cartDiscountButton = h("button", { class: "btn btn-xl btn-cart-discount", title: "Tüm sepete indirim yap", onclick: () => run(editCartDiscount) });
   // One button for each payment type. Each button saves the order with its payment type.
   const cashButton = h("button", { class: "btn btn-cash btn-xl btn-pay", title: "Nakit ödeme ile siparişi tamamla", onclick: () => run(() => complete("nakit")) }, "Nakit");
   const cardButton = h("button", { class: "btn btn-primary btn-xl btn-pay", title: "Kredi kartı ile siparişi tamamla", onclick: () => run(() => complete("kart")) }, "Kredi Kartı");
@@ -119,7 +140,45 @@ export function createSaleScreen(): Screen {
   function setCart(lines: CartLine[]) {
     cart = lines;
     localStorage.setItem(CART_KEY, JSON.stringify(cart));
+    // An empty cart has no cart discount: the next customer starts without one.
+    if (cart.length === 0) cartDiscount = null;
+    localStorage.setItem(CART_DISCOUNT_KEY, JSON.stringify(cartDiscount));
     render();
+  }
+
+  function setCartDiscount(discount: Discount | null) {
+    cartDiscount = discount && discount.value > 0 ? discount : null;
+    setCart(cart);
+  }
+
+  async function editLineDiscount(line: CartLine, priced: PricedLine) {
+    const result = await openDiscountDialog({
+      title: "Satır indirimi",
+      subtitle: `${line.name}: ${line.quantity} adet × ${formatMoney(line.unit_price_kurus)}`,
+      baseName: "satır tutarı",
+      baseFrom: "satır tutarından",
+      base: priced.gross_kurus,
+      current: line.discount,
+    });
+    // The line may have changed while the dialog was open (for example by a scan).
+    if (result) setCart(setLineDiscount(cart, cart.find((l) => lineKey(l) === lineKey(line)) ?? line, result.discount));
+  }
+
+  async function editCartDiscount() {
+    if (cart.length === 0) {
+      toast("Sipariş boş. Önce ürün okutun.", "error");
+      return;
+    }
+    const totals = priceOrder(cart, cartDiscount);
+    const result = await openDiscountDialog({
+      title: "Sepet indirimi",
+      subtitle: totals.line_discount_kurus > 0 ? "Satır indirimlerinden sonraki ara toplamdan düşülür." : "Tüm sepetin tutarından düşülür.",
+      baseName: "ara toplam",
+      baseFrom: "ara toplamdan",
+      base: totals.subtotal_kurus,
+      current: cartDiscount,
+    });
+    if (result) setCartDiscount(result.discount);
   }
 
   function add(product: Product, helium = false) {
@@ -229,17 +288,32 @@ export function createSaleScreen(): Screen {
       toast("Sipariş boş. Önce ürün okutun.", "error");
       return;
     }
+    const problems = priceOrder(cart, cartDiscount).errors;
+    if (problems.length > 0) {
+      errorSound();
+      toast(`${problems[0]} İndirimi düzeltin.`, "error");
+      return;
+    }
     // Disable both buttons: a second click must not save the order again.
     for (const b of payButtons) b.disabled = true;
     try {
+      // Only the discount kind and value are sent: the server computes the amounts and the total.
       const order = await api.createOrder(
-        cart.map((l) => ({ product_id: l.product_id, quantity: l.quantity, unit_price_kurus: l.unit_price_kurus, helium: !!l.helium })),
+        cart.map((l) => ({
+          product_id: l.product_id,
+          quantity: l.quantity,
+          unit_price_kurus: l.unit_price_kurus,
+          helium: !!l.helium,
+          discount: l.discount ?? null,
+        })),
         payment,
+        cartDiscount,
       );
       setCart([]);
+      const discountText = order.discount_kurus > 0 ? ` (İndirim: ${formatMoney(order.discount_kurus)})` : "";
       showNotice(
         "success",
-        `Sipariş No ${order.order_no} kaydedildi. Ödeme: ${paymentLabel(order.payment_type)}. Toplam: ${formatMoney(order.total_kurus)}`,
+        `Sipariş No ${order.order_no} kaydedildi. Ödeme: ${paymentLabel(order.payment_type)}. Toplam: ${formatMoney(order.total_kurus)}${discountText}`,
       );
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) await refreshPrices();
@@ -285,13 +359,69 @@ export function createSaleScreen(): Screen {
     return h("label", { class: `helium-box${line.helium ? " on" : ""}`, title: "Helyumlu fiyatla sat" }, box, " Helyumlu");
   }
 
+  /** "İndirim" button of a line. With a discount it shows the discount; red when the discount is too large. */
+  function discountButton(line: CartLine, priced: PricedLine, invalid: boolean) {
+    const d = line.discount;
+    return h(
+      "button",
+      {
+        class: `btn btn-discount${d ? " on" : ""}${invalid ? " invalid" : ""}`,
+        title: d ? "İndirimi değiştir veya kaldır" : "Bu satıra indirim yap",
+        onclick: () => run(() => editLineDiscount(line, priced)),
+      },
+      d ? `İndirim ${describeDiscount(d)}` : "İndirim",
+    );
+  }
+
+  /** Amount cell: the line total, or the struck-through total, the discount and the net amount. */
+  function amountCell(priced: PricedLine, invalid: boolean) {
+    if (priced.line_discount_kurus === 0 && !invalid) return h("td", { class: "num strong" }, formatMoney(priced.gross_kurus));
+    return h(
+      "td",
+      { class: "num" },
+      h("div", { class: "price-old small" }, formatMoney(priced.gross_kurus)),
+      h("div", { class: `line-discount small${invalid ? " stock-low" : ""}` }, invalid ? "İndirim tutardan büyük" : `−${formatMoney(priced.line_discount_kurus)}`),
+      h("div", { class: "strong" }, formatMoney(priced.net_kurus)),
+    );
+  }
+
+  function renderTotals() {
+    const t = priceOrder(cart, cartDiscount);
+    const row = (label: string, value: string, cls = "") => h("div", { class: `sale-breakdown-row ${cls}` }, h("span", {}, label), h("span", {}, value));
+    const rows: HTMLElement[] = [];
+    if (t.discount_kurus > 0 || t.errors.length > 0) {
+      rows.push(row("Ara toplam", formatMoney(t.gross_kurus)));
+      if (t.line_discount_kurus > 0) rows.push(row("Satır indirimleri", `−${formatMoney(t.line_discount_kurus)}`, "discount"));
+    }
+    if (cartDiscount) {
+      const invalid = t.errors.some((e) => e.startsWith("Sepet indirimi"));
+      rows.push(
+        row(
+          `Sepet indirimi (${describeDiscount(cartDiscount)})`,
+          invalid ? "ara toplamdan büyük" : `−${formatMoney(t.cart_discount_kurus)}`,
+          invalid ? "discount stock-low" : "discount",
+        ),
+      );
+    }
+    breakdown.replaceChildren(...rows);
+    breakdown.hidden = rows.length === 0;
+    cartDiscountButton.textContent = cartDiscount ? `Sepet indirimi ${describeDiscount(cartDiscount)}` : "Sepet indirimi";
+    cartDiscountButton.classList.toggle("on", !!cartDiscount);
+    cartDiscountButton.disabled = cart.length === 0;
+    total.replaceChildren(h("span", {}, "TOPLAM"), h("strong", {}, formatMoney(t.total_kurus)));
+    return t;
+  }
+
   function render() {
     // render() rebuilds the rows; keep the focus in a quantity box that the user is in.
     const active = document.activeElement;
     const focusedKey = active instanceof HTMLInputElement && tbody.contains(active) && active.classList.contains("qty-input") ? active.dataset.key : undefined;
+    const totals = renderTotals();
     tbody.replaceChildren(
-      ...cart.map((line) =>
-        h(
+      ...cart.map((line, i) => {
+        const priced = totals.lines[i]!;
+        const invalid = line.discount?.kind === "amount" && line.discount.value > priced.gross_kurus;
+        return h(
           "tr",
           {},
           h("td", { class: "col-thumb" }, thumbnail({ id: line.product_id, name: line.name, image_at: line.image_at ?? null })),
@@ -318,19 +448,23 @@ export function createSaleScreen(): Screen {
               h("button", { class: "btn btn-qty", title: "Artır", onclick: () => changeQuantity(line, 1) }, "+"),
             ),
           ),
-          h("td", { class: "num strong" }, formatMoney(lineTotal(line))),
+          amountCell(priced, invalid),
           h(
             "td",
             {},
-            h("button", { class: "btn btn-danger-outline", onclick: () => setCart(cart.filter((l) => l !== line)) }, "Kaldır"),
+            h(
+              "div",
+              { class: "line-actions" },
+              discountButton(line, priced, invalid),
+              h("button", { class: "btn btn-danger-outline", onclick: () => setCart(cart.filter((l) => l !== line)) }, "Kaldır"),
+            ),
           ),
-        ),
-      ),
+        );
+      }),
     );
     if (cart.length === 0) {
       tbody.append(h("tr", {}, h("td", { colSpan: 6, class: "empty" }, "Ürün okutun veya \"Ürün seç\" ile seçin. Ürünler burada listelenir.")));
     }
-    total.replaceChildren(h("span", {}, "TOPLAM"), h("strong", {}, formatMoney(orderTotal(cart))));
     if (focusedKey) tbody.querySelector<HTMLInputElement>(`.qty-input[data-key="${focusedKey}"]`)?.focus();
   }
 
@@ -355,7 +489,13 @@ export function createSaleScreen(): Screen {
         tbody,
       ),
     ),
-    h("footer", { class: "sale-footer" }, cancelButton, total, h("div", { class: "pay-buttons" }, ...payButtons)),
+    h(
+      "footer",
+      { class: "sale-footer" },
+      h("div", { class: "sale-left" }, cancelButton, cartDiscountButton),
+      h("div", { class: "sale-sum" }, breakdown, total),
+      h("div", { class: "pay-buttons" }, ...payButtons),
+    ),
   );
 
   return { id: "satis", el, scanInput, show: () => {} };

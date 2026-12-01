@@ -71,6 +71,20 @@ HTML import in `src/server/main.ts`. The UI uses system fonts, so there are no f
   normal database backups include them. `products.image_at` versions the photo URL for caching.
 - UI (1.5): 7 main tabs; Yönetim shows a second row (Ürünler, Kategoriler, Etiket, Raporlar). The CSV
   import and export buttons are hidden; the API endpoints still work.
+- Discounts (1.10, `src/shared/discount.ts`, `priceOrder` in `src/shared/order.ts`): a line discount
+  (taken from unit price × quantity) and a cart discount (taken from the subtotal after line discounts),
+  each `{ kind: "percent" | "amount", value }`. Percent values are hundredths of a percent (1000 = %10,
+  0 to 10000); amounts are kuruş and may not exceed their base. A percent discount is rounded to the
+  nearest kuruş, half up, with BigInt arithmetic. The client sends only kind and value; the server
+  prices the order itself and ignores totals from the client. Stored: `order_lines.discount_kind`,
+  `discount_value`, `discount_kurus` and `orders.cart_discount_kind`, `cart_discount_value`,
+  `cart_discount_kurus` (NULL = no discount, also for older orders). `orders.total_kurus` is the net
+  amount paid; `order_lines.line_total_kurus` stays unit price × quantity. Reports count revenue net of
+  all discounts. They spread the cart discount over the lines of an order in proportion to the net line
+  totals (largest remainder, ties to the earlier line), so the parts add up exactly.
+  Merge rules in the cart: a rescan keeps the line discount; a helium switch keeps it; when two lines
+  merge, the same percent stays, and any other combination becomes one amount equal to the sum of both
+  discounts in kuruş.
 - Order numbers never repeat: a counter table keeps the highest number, also after a delete.
 - Money is integer kuruş. Timestamps are ISO 8601 UTC, shown in `Europe/Istanbul`.
 
@@ -135,11 +149,11 @@ src/server/      main.ts (start-up, port loop), routes.ts (JSON API), db.ts (SQL
                  printer.ts (printer list, RAW print jobs), stock.ts (stock adjust, goods in, history),
                  reports.ts (sales report, low stock)
 src/web/         index.html, app.ts (tabs), api.ts, ui.ts (DOM helpers, dialogs, scan focus),
-                 label.ts (label drawing), productForm.ts, stockDialog.ts, search.ts, state.ts, updater.ts,
+                 label.ts (label drawing), productForm.ts, stockDialog.ts, discountDialog.ts, search.ts, state.ts, updater.ts,
                  image.ts (photo shrink, thumbnails),
                  screens/ (sale, price = Ürün Sorgula, orders = Satışlar, stockIn, lowStock, products, categories,
                  labels, reports, settings), styles.css, print.css
-src/shared/      barcode.ts, money.ts, order.ts, csv.ts, report.ts, stock.ts, time.ts, tspl.ts, types.ts, validate.ts
+src/shared/      barcode.ts, discount.ts, money.ts, order.ts, csv.ts, report.ts, stock.ts, time.ts, tspl.ts, types.ts, validate.ts
 tests/           bun test files
 electron/         main.ts (Electron window program), electron-builder.yml, build/icon.png
 scripts/build.ts builds the release files; scripts/make-icon.ts draws electron/build/icon.png
@@ -164,7 +178,7 @@ scripts/build.ts builds the release files; scripts/make-icon.ts draws electron/b
 | `GET /api/reports/sales?period=day\|week\|month\|year&date=YYYY-MM-DD` | totals, previous-period totals, breakdown, products sold, unsold products, stock value |
 | `POST /api/stock/receive` | goods in: `{ lines: [{ product_id, quantity }], note }`, one transaction |
 | `GET /api/barcode/next` | next free in-store EAN-13 (`2` + 11-digit sequence + check digit) |
-| `GET/POST /api/orders` | list (`?day=YYYY-MM-DD`, Istanbul day; no day = latest 200) / create (`lines[].helium` for the helium price) |
+| `GET/POST /api/orders` | list (`?day=YYYY-MM-DD`, Istanbul day; no day = latest 200) / create (`lines[].helium` for the helium price, `lines[].discount` and `cart_discount` as `{ kind, value }`; totals from the client are ignored) |
 | `GET/DELETE /api/orders/:id` | order with lines / delete (only a cancelled order) |
 | `POST /api/orders/:id/cancel` | cancel a saved order (kept, left out of totals) |
 | `GET/PUT /api/settings` | label and shop settings |

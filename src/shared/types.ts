@@ -1,5 +1,6 @@
 // Shapes shared by the API and the web app.
 
+import type { Discount, DiscountKind } from "./discount";
 import type { BucketDef, Period } from "./report";
 
 export interface Product {
@@ -75,6 +76,7 @@ export function paymentLabel(p: PaymentType | null): string {
 export interface Order {
   id: number;
   order_no: number;
+  /** The net amount the customer paid (after all discounts). */
   total_kurus: number;
   created_at: string;
   /** Null only for orders saved before payment types existed. */
@@ -82,6 +84,13 @@ export interface Order {
   /** Set when the order was cancelled after it was saved. */
   cancelled_at: string | null;
   line_count: number;
+  /** Cart discount (sepet indirimi). All three are null when the order has none (and for orders before 1.10.0). */
+  cart_discount_kind: DiscountKind | null;
+  /** Percent: hundredths of a percent (1000 = %10). Amount: kuruş. */
+  cart_discount_value: number | null;
+  cart_discount_kurus: number | null;
+  /** All discounts of the order in kuruş: line discounts + cart discount (computed; 0 when none). */
+  discount_kurus: number;
 }
 
 export interface OrderLine {
@@ -94,9 +103,15 @@ export interface OrderLine {
   /** Purchase price at the time of sale; null when it was not known. */
   unit_cost_kurus: number | null;
   quantity: number;
+  /** Unit price × quantity, before the line discount. */
   line_total_kurus: number;
   /** 1 = sold with helium (at the helium price). */
   helium: 0 | 1;
+  /** Line discount (satır indirimi). All three are null when the line has none (and for orders before 1.10.0). */
+  discount_kind: DiscountKind | null;
+  /** Percent: hundredths of a percent (1000 = %10). Amount: kuruş. */
+  discount_value: number | null;
+  discount_kurus: number | null;
 }
 
 export interface OrderWithLines extends Order {
@@ -110,6 +125,21 @@ export interface NewOrderLine {
   unit_price_kurus: number;
   /** Sold with helium, at the helium price. */
   helium?: boolean;
+  /** Line discount; the server computes the kuruş itself. */
+  discount?: Discount | null;
+}
+
+/** Body of POST /api/orders. Totals sent by a client are ignored: the server prices the order itself. */
+export interface NewOrder {
+  lines: NewOrderLine[];
+  payment_type: PaymentType;
+  /** Cart discount, taken from the subtotal after the line discounts. */
+  cart_discount?: Discount | null;
+}
+
+/** The discount of a saved line or order, or null (also for old rows with NULL columns). */
+export function savedDiscount(kind: DiscountKind | null, value: number | null): Discount | null {
+  return kind && value !== null ? { kind, value } : null;
 }
 
 export interface ImportResult {
@@ -265,7 +295,10 @@ export interface HealthResponse {
 // ---------- reports ----------
 
 export interface ReportTotals {
+  /** Net amount paid (after line and cart discounts). */
   revenue_kurus: number;
+  /** Discounts given: line discounts + cart discounts. */
+  discount_kurus: number;
   /** Purchase cost of the lines whose purchase price was known. */
   cost_kurus: number;
   /** Gross profit of the lines whose purchase price was known. */

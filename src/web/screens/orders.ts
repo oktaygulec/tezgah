@@ -1,15 +1,31 @@
 // Satışlar (was Siparişler): orders of a day, newest first; click an order to see its lines or cancel it.
 // The list can be filtered by payment type (Nakit / Kredi Kartı). The detail can correct the payment type.
+// Discounts (1.10.0) show on the lines and under the lines; old orders have none.
 
+import { describeDiscount } from "../../shared/discount";
 import { formatMoney } from "../../shared/money";
 import { formatDateTime, istanbulDay } from "../../shared/time";
-import { PAYMENT_LABELS, PAYMENT_TYPES, paymentLabel, type Order, type OrderWithLines, type PaymentType } from "../../shared/types";
+import { PAYMENT_LABELS, PAYMENT_TYPES, paymentLabel, savedDiscount, type Order, type OrderLine, type OrderWithLines, type PaymentType } from "../../shared/types";
 import { api } from "../api";
 import { confirmDialog, h, run, toast, type Screen } from "../ui";
 
 /** Payment type as a small badge. Old orders without a payment type get a grey "Belirtilmemiş". */
 function paymentBadge(p: PaymentType | null) {
   return h("span", { class: `badge-pay badge-pay-${p ?? "none"}` }, paymentLabel(p));
+}
+
+/** Amount of a saved line: the line total, or with a discount the struck total, the discount and the net amount. */
+function lineAmountCell(l: OrderLine) {
+  const d = savedDiscount(l.discount_kind, l.discount_value);
+  if (!d) return h("td", { class: "num" }, formatMoney(l.line_total_kurus));
+  const off = l.discount_kurus ?? 0;
+  return h(
+    "td",
+    { class: "num" },
+    h("div", { class: "price-old small" }, formatMoney(l.line_total_kurus)),
+    h("div", { class: "line-discount small" }, d.kind === "percent" ? `İndirim ${describeDiscount(d)}: −${formatMoney(off)}` : `İndirim −${formatMoney(off)}`),
+    h("div", { class: "strong" }, formatMoney(l.line_total_kurus - off)),
+  );
 }
 
 export function createOrdersScreen(): Screen {
@@ -43,7 +59,12 @@ export function createOrdersScreen(): Screen {
           h("td", {}, formatDateTime(o.created_at)),
           h("td", {}, paymentBadge(o.payment_type)),
           h("td", { class: "num" }, o.line_count),
-          h("td", { class: "num strong order-amount" }, formatMoney(o.total_kurus)),
+          h(
+            "td",
+            { class: "num strong order-amount" },
+            formatMoney(o.total_kurus),
+            o.discount_kurus > 0 && h("div", { class: "order-discount" }, `İndirim ${formatMoney(o.discount_kurus)}`),
+          ),
         ),
       ),
     );
@@ -120,11 +141,26 @@ export function createOrdersScreen(): Screen {
             h("td", {}, l.name, l.helium === 1 && h("span", { class: "badge-helium" }, "Helyumlu"), h("div", { class: "muted small" }, l.barcode)),
             h("td", { class: "num" }, formatMoney(l.unit_price_kurus)),
             h("td", { class: "num" }, l.quantity),
-            h("td", { class: "num" }, formatMoney(l.line_total_kurus)),
+            lineAmountCell(l),
           ),
         ),
       ),
     );
+    // Sums under the lines, only when the order has a discount.
+    const lineDiscounts = order.lines.reduce((s, l) => s + (l.discount_kurus ?? 0), 0);
+    const gross = order.lines.reduce((s, l) => s + l.line_total_kurus, 0);
+    const cart = savedDiscount(order.cart_discount_kind, order.cart_discount_value);
+    const sumRow = (label: string, value: string, cls = "") => h("div", { class: `sale-breakdown-row ${cls}` }, h("span", {}, label), h("span", {}, value));
+    const sums =
+      order.discount_kurus > 0 || cart
+        ? h(
+            "div",
+            { class: "order-sums" },
+            sumRow("Ara toplam", formatMoney(gross)),
+            lineDiscounts > 0 && sumRow("Satır indirimleri", `−${formatMoney(lineDiscounts)}`, "discount"),
+            cart && sumRow(`Sepet indirimi (${describeDiscount(cart)})`, `−${formatMoney(order.cart_discount_kurus ?? 0)}`, "discount"),
+          )
+        : null;
     // h() skips false values, so the optional parts can stay inline.
     const body = h(
       "div",
@@ -155,6 +191,7 @@ export function createOrdersScreen(): Screen {
       ),
       order.cancelled_at && h("div", { class: "notice notice-error" }, `İptal edildi: ${formatDateTime(order.cancelled_at)}`),
       lines,
+      sums,
       h("div", { class: `order-total${order.cancelled_at ? " struck" : ""}` }, "Toplam: ", h("strong", {}, formatMoney(order.total_kurus))),
       h(
         "div",
