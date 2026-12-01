@@ -90,17 +90,38 @@ HTML import in `src/server/main.ts`. The UI uses system fonts, so there are no f
 
 ## Label printing
 
-`src/web/label.ts` draws each label on a canvas at 203 dpi (8 dots per mm) and makes it pure black and
-white. That one image is used three ways:
+Label types (1.10, `src/shared/labelTypes.ts`, table `label_types`): each type has a name, a layout
+(`standart`: name, price, barcode; `katlanir`: two halves with the same content, for folded jewelry
+labels), the printable size, the roll width (`paper_width_mm`, with an unprintable tail if any), the X
+position of the printable part on the roll (`print_x_mm`), the gap, the margin and the content and font
+options. The fields other than the name are a JSON object in `label_types.data`; fields added later get
+their default on read. The first start of 1.10 copies the old single label settings (`label_width_mm`,
+`label_gap_mm`, …) into the first type "Standart <w>×<h>" and adds "Takı 45×10 (katlanır)". The old
+setting rows stay, so an older version can still read them. `settings.label_type_id` is the type chosen
+on Etiket (the last choice). The printer settings (printer, language, darkness, speed, offsets, 180°)
+stay global.
 
-1. **Preview:** shown at its real size in mm.
+`src/web/label.ts` draws each label on a canvas at 203 dpi (8 dots per mm) and makes it pure black and
+white. The canvas is as wide as the roll; the printable part starts at `print_x_mm`. That one image is
+used three ways:
+
+1. **Preview:** shown at its real size in mm. Screen-only marks show the tail and the fold line.
 2. **Direct printing (default when a printer is chosen in Ayarlar):** the page packs the image into
-   TSPL bitmap rows (`src/shared/tspl.ts`, 0 bit = black dot) and posts it to `POST /api/print`. The
-   server wraps it in TSPL (`SIZE`, `GAP`, `DIRECTION`, `DENSITY`, `SPEED`, `BITMAP`, `PRINT`) and
+   bitmap rows (`packMonochrome` in `src/shared/tspl.ts`, 0 bit = black dot) and posts it with the label
+   type id to `POST /api/print`. The server builds the job in the printer language of the settings and
    sends it as one RAW job (`src/server/printer.ts`). On Windows this uses the spooler with the "RAW"
    data type through a small PowerShell + C# helper, so the driver, paper size and orientation
    settings are skipped. On macOS/Linux it uses `lp -o raw`.
-3. **Browser fallback:** one `<img>` per page with `@page { size: <w>mm <h>mm; margin: 0 }`.
+   - **TSPL** (Xprinter, TSC): `SIZE` (roll width × height), `GAP`, `DIRECTION`, `DENSITY`, `SPEED`,
+     `BITMAP`, `PRINT` (`src/shared/tspl.ts`). The roll width is sent, not the printable width, because
+     printers with a centred roll find the left edge of the label from `SIZE`.
+   - **PPLA** (Argox, Datamax DPL compatible; `src/shared/ppla.ts`): per label, the image is downloaded
+     to printer RAM as a 7-bit HEX graphic (`<STX>IAF`), printed with a `1Y` record in a
+     `<STX>L … E` format (`D11`, `H` heat, `P` speed, `Q` copies) and deleted (`<STX>xAG`). The file
+     header lists the manual pages. PPLA has no label width command, so with "Rulo yazıcıda ortada"
+     the image is moved right by (head width − roll width) / 2. 180° is done on the image. Gap
+     sensing, start of print and units are left to the printer.
+3. **Browser fallback:** one `<img>` per page with `@page { size: <roll w>mm <h>mm; margin: 0 }`.
 
 The barcode uses a whole number of dots per module (2 to 4), so the narrowest bar is at least
 0.25 mm. When space is short, the text gets smaller; the bars never do.
@@ -153,7 +174,8 @@ src/web/         index.html, app.ts (tabs), api.ts, ui.ts (DOM helpers, dialogs,
                  image.ts (photo shrink, thumbnails),
                  screens/ (sale, price = Ürün Sorgula, orders = Satışlar, stockIn, lowStock, products, categories,
                  labels, reports, settings), styles.css, print.css
-src/shared/      barcode.ts, discount.ts, money.ts, order.ts, csv.ts, report.ts, stock.ts, time.ts, tspl.ts, types.ts, validate.ts
+src/shared/      barcode.ts, discount.ts, money.ts, order.ts, csv.ts, report.ts, stock.ts, time.ts, tspl.ts, ppla.ts,
+                 labelTypes.ts, types.ts, validate.ts
 tests/           bun test files
 electron/         main.ts (Electron window program), electron-builder.yml, build/icon.png
 scripts/build.ts builds the release files; scripts/make-icon.ts draws electron/build/icon.png
@@ -181,9 +203,11 @@ scripts/build.ts builds the release files; scripts/make-icon.ts draws electron/b
 | `GET/POST /api/orders` | list (`?day=YYYY-MM-DD`, Istanbul day; no day = latest 200) / create (`lines[].helium` for the helium price, `lines[].discount` and `cart_discount` as `{ kind, value }`; totals from the client are ignored) |
 | `GET/DELETE /api/orders/:id` | order with lines / delete (only a cancelled order) |
 | `POST /api/orders/:id/cancel` | cancel a saved order (kept, left out of totals) |
-| `GET/PUT /api/settings` | label and shop settings |
+| `GET/PUT /api/settings` | shop and printer settings, `label_type_id` (PUT merges the fields sent) |
+| `GET/POST /api/label-types` | list / create a label type |
+| `PUT/DELETE /api/label-types/:id` | update (missing fields keep their value) / delete (409 for the last type) |
 | `GET /api/printers` | `{ printers, default }` installed printers |
-| `POST /api/print` | `{ labels: [{ bitmap, width, height, copies }] }` → RAW TSPL job to the chosen printer |
+| `POST /api/print` | `{ labels: [{ bitmap, width, height, copies }], label_type_id }` → RAW TSPL or PPLA job to the chosen printer |
 | `GET /api/backup` | download the current database |
 | `GET /api/update` | `{ current, latest, available, notes, url }` from the latest GitHub release |
 | `POST /api/update` | download, verify and install the latest release, then restart |

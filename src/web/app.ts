@@ -14,7 +14,7 @@ import { createReportsScreen } from "./screens/reports";
 import { createCategoriesScreen } from "./screens/categories";
 import { createBulkPricesScreen } from "./screens/bulkPrices";
 import { stayConnected } from "./live";
-import { loadCategories, onSettingsChange, setSettings } from "./state";
+import { loadCategories, loadLabelTypes, onSettingsChange, setSettings } from "./state";
 import { errorMessage, run, setActiveScanInput, toast, type Screen } from "./ui";
 
 window.addEventListener("error", (e) => toast(`Beklenmeyen hata: ${e.message}`, "error"));
@@ -70,8 +70,8 @@ onSettingsChange((s) => {
 
 window.addEventListener("hashchange", showScreen);
 stayConnected();
-// Load settings and categories first: label previews and product forms use them.
+// Load settings, categories and label types first: label previews and product forms use them.
 void run(async () => {
-  const [settings] = await Promise.all([api.settings(), loadCategories()]);
+  const [settings] = await Promise.all([api.settings(), loadCategories(), loadLabelTypes()]);
   setSettings(settings);
 }).finally(showScreen);

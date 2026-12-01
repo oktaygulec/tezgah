@@ -115,6 +115,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .label-pick input { width: 24px; height: 24px; flex: none; }
 .label-preview { display: flex; flex-direction: column; gap: 8px; }
 .preview-label { display: inline-block; padding: 12px; background: #e5e7eb; border-radius: var(--radius); overflow: auto; max-width: 100%; }
+/* Screen-only marks on the preview: the roll outside the printable part, and the fold line. Never printed. */
+.label-frame { position: relative; width: max-content; }
+.label-tail { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(107, 114, 128, 0.18) 0 4px, transparent 4px 8px); pointer-events: none; }
+.label-fold { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #dc2626; pointer-events: none; }
+.ppla-block { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: #f9fafb; }
+.ppla-block[hidden] { display: none; }
 
 /* ----- orders ----- */
 .screen-orders { flex-direction: row; }

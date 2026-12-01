@@ -1,82 +1,148 @@
-// Ayarlar: one form in section cards (Genel, Etiket with its preview, Yazıcı) plus Yedek and Güncelleme.
-// The Kaydet bar stays at the top of the screen.
+// Ayarlar: one form in section cards (Genel, Etiket tipleri with its preview, Yazıcı) plus Yedek and Güncelleme.
+// The Kaydet bar stays at the top of the screen. Kaydet saves the settings and the label type that is open
+// in the Etiket tipleri card.
 
-import { SETTING_LABELS, SETTING_RANGES, settingsErrors, type NumericSettingKey, type Settings } from "../../shared/types";
+import {
+  LABEL_LAYOUTS,
+  LABEL_TYPE_LABELS,
+  LABEL_TYPE_RANGES,
+  LAYOUT_NAMES,
+  MAX_LABEL_TYPE_NAME,
+  labelTypeErrors,
+  type LabelLayout,
+  type LabelType,
+  type LabelTypeInput,
+  type LabelTypeNumberKey,
+} from "../../shared/labelTypes";
+import {
+  PRINTER_LANGUAGE_NAMES,
+  PRINTER_LANGUAGES,
+  SETTING_LABELS,
+  SETTING_RANGES,
+  settingsErrors,
+  type NumericSettingKey,
+  type PrinterLanguage,
+  type Settings,
+} from "../../shared/types";
 import { api } from "../api";
-import { getSettings, setSettings } from "../state";
-import { errorMessage, h, run, toast, type Screen } from "../ui";
+import { getLabelTypes, getSettings, loadLabelTypes, setSettings } from "../state";
+import { confirmDialog, errorMessage, h, run, toast, type Screen } from "../ui";
 import { createUpdatePanel } from "../updater";
-import { labelPreview, printDirect } from "./labels";
+import { labelPreview, labelTypeOption, printDirect, SAMPLE_PRODUCT } from "./labels";
 
-const PREVIEW_PRODUCT = { barcode: "2000000000015", name: "Örnek Ürün Adı Uzun Olabilir", price_kurus: 12950 };
-
-type NumberKey = NumericSettingKey;
-
-/** [setting, input step] */
-const LABEL_FIELDS: [NumberKey, number][] = [
-  ["label_width_mm", 1],
-  ["label_height_mm", 1],
-  ["label_margin_mm", 0.5],
+/** [label type field, input step] */
+const TYPE_FIELDS: [LabelTypeNumberKey, number][] = [
+  ["width_mm", 0.5],
+  ["height_mm", 0.5],
+  ["paper_width_mm", 0.5],
+  ["print_x_mm", 0.5],
+  ["gap_mm", 0.5],
+  ["margin_mm", 0.5],
   ["barcode_height_mm", 1],
   ["name_font_pt", 0.5],
   ["price_font_pt", 1],
   ["digits_font_pt", 0.5],
 ];
-const PRINTER_FIELDS: [NumberKey, number][] = [
-  ["label_gap_mm", 0.5],
+/** Fields that the folded layout does not use. */
+const STANDARD_ONLY: LabelTypeNumberKey[] = ["barcode_height_mm", "digits_font_pt"];
+const PRINTER_FIELDS: [NumericSettingKey, number][] = [
   ["print_density", 1],
   ["print_speed", 1],
   ["print_offset_x_mm", 0.5],
   ["print_offset_y_mm", 0.5],
 ];
-const STOCK_FIELDS: [NumberKey, number][] = [["low_stock_threshold", 1]];
+const PPLA_FIELDS: [NumericSettingKey, number][] = [["ppla_head_width_mm", 1]];
+const STOCK_FIELDS: [NumericSettingKey, number][] = [["low_stock_threshold", 1]];
 const NO_PRINTER = "";
+
+type Input = HTMLInputElement | HTMLSelectElement;
 
 export function createSettingsScreen(): Screen {
   const shopName = h("input", { class: "input", maxLength: 100 });
-  const numbers = new Map<NumberKey, HTMLInputElement>();
-  const showName = h("input", { type: "checkbox" });
-  const showPrice = h("input", { type: "checkbox" });
-  const preview = h("div", { class: "label-preview" });
+  const numbers = new Map<NumericSettingKey, HTMLInputElement>();
   const formError = h("div", { class: "form-error", role: "alert" });
   const versionText = h("div", {});
   const printerSelect = h("select", { class: "input" });
+  const languageSelect = h(
+    "select",
+    { class: "input" },
+    ...PRINTER_LANGUAGES.map((l) => h("option", { value: l }, PRINTER_LANGUAGE_NAMES[l])),
+  );
   const rotate = h("input", { type: "checkbox" });
+  const centerMedia = h("input", { type: "checkbox" });
   const printerStatus = h("div", { class: "muted small" });
 
-  for (const [key, step] of [...LABEL_FIELDS, ...PRINTER_FIELDS, ...STOCK_FIELDS]) {
-    const [min, max] = SETTING_RANGES[key];
-    numbers.set(key, h("input", { class: "input input-number", type: "number", min, max, step }));
-  }
+  // Label type editor
+  const typeSelect = h("select", { class: "input", "aria-label": "Düzenlenen etiket tipi" });
+  const typeName = h("input", { class: "input", maxLength: MAX_LABEL_TYPE_NAME });
+  const layoutSelect = h("select", { class: "input" }, ...LABEL_LAYOUTS.map((l) => h("option", { value: l }, LAYOUT_NAMES[l])));
+  const typeNumbers = new Map<LabelTypeNumberKey, HTMLInputElement>();
+  const showName = h("input", { type: "checkbox" });
+  const showPrice = h("input", { type: "checkbox" });
+  const showPriceError = h("div", { class: "field-error", role: "alert" });
+  const preview = h("div", { class: "label-preview" });
+  /** The label type open in the editor. */
+  let editing: LabelType | null = null;
+  let settingsDirty = false;
+  let typeDirty = false;
 
-  /** Error line under each checked input. */
-  const fieldErrors = new Map<keyof Settings, { input: HTMLInputElement; error: HTMLElement }>();
-  const shopNameError = h("div", { class: "field-error", role: "alert" });
-  fieldErrors.set("shop_name", { input: shopName, error: shopNameError });
+  const numberInput = (min: number, max: number, step: number) => h("input", { class: "input input-number input-fill", type: "number", min, max, step });
+  for (const [key, step] of [...PRINTER_FIELDS, ...PPLA_FIELDS, ...STOCK_FIELDS]) numbers.set(key, numberInput(...SETTING_RANGES[key], step));
+  for (const [key, step] of TYPE_FIELDS) typeNumbers.set(key, numberInput(...LABEL_TYPE_RANGES[key], step));
 
-  const numberField = ([key]: [NumberKey, number]) => {
-    const input = numbers.get(key)!;
-    input.classList.add("input-fill");
+  /** Error line under each checked input. Keys: "s.<setting>" and "t.<label type field>". */
+  const fieldErrors = new Map<string, { input: Input; error: HTMLElement }>();
+  const errorLine = (key: string, input: Input) => {
     const error = h("div", { class: "field-error", role: "alert" });
     fieldErrors.set(key, { input, error });
-    return h("label", { class: "field field-compact" }, h("span", {}, SETTING_LABELS[key]), input, error);
+    return error;
   };
+  const field = (text: string, input: Input, key: string, compact = true) =>
+    h("label", { class: compact ? "field field-compact" : "field" }, h("span", {}, text), input, errorLine(key, input));
+  const settingField = ([key]: [NumericSettingKey, number]) => field(SETTING_LABELS[key], numbers.get(key)!, `s.${key}`);
+  const typeFieldEls = new Map<LabelTypeNumberKey, HTMLElement>();
+  const typeField = ([key]: [LabelTypeNumberKey, number]) => {
+    const el = field(LABEL_TYPE_LABELS[key], typeNumbers.get(key)!, `t.${key}`);
+    typeFieldEls.set(key, el);
+    return el;
+  };
+
   const saveButton = h("button", { type: "submit", class: "btn btn-primary" }, "Kaydet");
   const dirtyText = h("span", { class: "muted small" });
   const testButton = h("button", { type: "button", class: "btn", onclick: () => run(testPrint) }, "Kaydet ve deneme etiketi yazdır");
+  const newTypeButton = h("button", { type: "button", class: "btn", onclick: () => run(newType) }, "Yeni tip");
+  const deleteTypeButton = h("button", { type: "button", class: "btn btn-danger-outline", onclick: () => run(deleteType) }, "Sil");
+  const pplaBlock = h(
+    "div",
+    { class: "ppla-block" },
+    h("label", { class: "check" }, centerMedia, " Rulo yazıcıda ortada duruyor (Argox)"),
+    h("div", { class: "fields-grid" }, ...PPLA_FIELDS.map(settingField)),
+    h(
+      "p",
+      { class: "muted small" },
+      "PPLA'da etiket genişliği komutu yoktur. Rulo ortadaysa Tezgah görüntüyü kafanın ortasına kaydırır. Baskı sola veya sağa kayıksa önce bu kutuyu deneyin, sonra Sağa kaydır ile ince ayar yapın. OS-214EX için kafa genişliği 108 mm.",
+    ),
+  );
+
+  function markDirty() {
+    dirtyText.textContent = settingsDirty || typeDirty ? "Kaydedilmemiş değişiklik var." : "";
+  }
 
   /** Marks invalid fields; returns true when the form can be saved. */
-  function checkForm(s: Settings): boolean {
-    const errors = settingsErrors(s);
+  function checkForm(s: Settings, t: LabelTypeInput | null): boolean {
+    const errors: Record<string, string | undefined> = {};
+    for (const [key, message] of Object.entries(settingsErrors(s))) errors[`s.${key}`] = message;
+    if (t) for (const [key, message] of Object.entries(labelTypeErrors(t))) errors[`t.${key}`] = message;
     for (const [key, { input, error }] of fieldErrors) {
       const message = errors[key] ?? "";
       error.textContent = message;
       input.classList.toggle("invalid", !!message);
       input.setAttribute("aria-invalid", message ? "true" : "false");
     }
-    const ok = Object.keys(errors).length === 0;
+    const ok = Object.values(errors).every((m) => !m);
     saveButton.disabled = !ok;
     testButton.disabled = !ok;
+    newTypeButton.disabled = !ok;
     return ok;
   }
 
@@ -101,30 +167,78 @@ export function createSettingsScreen(): Screen {
   function fill(s: Settings) {
     shopName.value = s.shop_name;
     for (const [key, input] of numbers) input.value = String(s[key]);
-    showName.checked = s.show_name;
-    showPrice.checked = s.show_price;
     rotate.checked = s.print_rotate_180;
+    centerMedia.checked = s.ppla_center_media;
+    languageSelect.value = s.printer_language;
+    showLanguageFields();
+  }
+
+  function showLanguageFields() {
+    pplaBlock.hidden = languageSelect.value !== "ppla";
+  }
+
+  /** Opens a label type in the editor. */
+  function fillType(t: LabelType | null) {
+    editing = t;
+    typeSelect.replaceChildren(...getLabelTypes().map(labelTypeOption));
+    if (!t) return;
+    typeSelect.value = String(t.id);
+    typeName.value = t.name;
+    layoutSelect.value = t.layout;
+    for (const [key, input] of typeNumbers) input.value = String(t[key]);
+    showName.checked = t.show_name;
+    showPrice.checked = t.show_price;
+    showLayoutFields();
+    deleteTypeButton.disabled = getLabelTypes().length <= 1;
+    typeDirty = false;
+  }
+
+  function showLayoutFields() {
+    const folded = layoutSelect.value === "katlanir";
+    for (const key of STANDARD_ONLY) typeFieldEls.get(key)!.hidden = folded;
   }
 
   function readForm(): Settings {
     const s: Settings = {
       ...getSettings(),
       shop_name: shopName.value.trim(),
-      show_name: showName.checked,
-      show_price: showPrice.checked,
       printer_name: printerSelect.value,
+      printer_language: languageSelect.value as PrinterLanguage,
       print_rotate_180: rotate.checked,
+      ppla_center_media: centerMedia.checked,
     };
     // An empty box is NaN, so it fails the check instead of becoming 0.
-    for (const [key, input] of numbers) s[key] = input.value.trim() === "" ? Number.NaN : Number(input.value.replace(",", "."));
+    for (const [key, input] of numbers) s[key] = readNumber(input);
     return s;
   }
 
-  async function saveForm() {
-    setSettings(await api.saveSettings(readForm()));
+  function readType(): LabelTypeInput | null {
+    if (!editing) return null;
+    const t: LabelTypeInput = {
+      ...editing,
+      name: typeName.value.trim(),
+      layout: layoutSelect.value as LabelLayout,
+      show_name: showName.checked,
+      show_price: showPrice.checked,
+    };
+    for (const [key, input] of typeNumbers) t[key] = readNumber(input);
+    return t;
   }
 
-  /** Saves the form, then prints one sample label to the chosen printer. */
+  /** Saves the settings and the open label type. Returns the saved label type. */
+  async function saveForm(): Promise<LabelType | null> {
+    const t = readType();
+    let saved: LabelType | null = null;
+    if (editing && t) saved = await api.updateLabelType(editing.id, t);
+    setSettings(await api.saveSettings(readForm()));
+    await loadLabelTypes();
+    if (saved) fillType(saved);
+    settingsDirty = typeDirty = false;
+    markDirty();
+    return saved;
+  }
+
+  /** Saves the form, then prints one sample label of the open label type to the chosen printer. */
   async function testPrint() {
     formError.textContent = "";
     if (!printerSelect.value) {
@@ -132,35 +246,82 @@ export function createSettingsScreen(): Screen {
       return;
     }
     try {
-      await saveForm();
-      await printDirect([{ product: PREVIEW_PRODUCT, copies: 1 }]);
-      toast("Deneme etiketi yazıcıya gönderildi.", "success");
+      const type = await saveForm();
+      if (!type) throw new Error("Önce bir etiket tipi seçin.");
+      await printDirect([{ product: SAMPLE_PRODUCT, copies: 1 }], type);
+      toast(`Deneme etiketi yazıcıya gönderildi (${type.name}).`, "success");
+      renderPreview();
     } catch (err) {
       formError.textContent = errorMessage(err);
     }
   }
 
+  /** Adds a new label type: a copy of the values in the editor (the open type itself is not changed). */
+  async function newType() {
+    const t = readType();
+    if (!t) return;
+    const names = new Set(getLabelTypes().map((x) => x.name.toLocaleLowerCase("tr")));
+    let name = `${t.name} (kopya)`.slice(0, MAX_LABEL_TYPE_NAME);
+    for (let i = 2; names.has(name.toLocaleLowerCase("tr")); i++) name = `${t.name} (kopya ${i})`.slice(0, MAX_LABEL_TYPE_NAME);
+    const created = await api.createLabelType({ ...t, name });
+    await loadLabelTypes();
+    fillType(created);
+    markDirty();
+    renderPreview();
+    typeName.focus();
+    toast(`Yeni etiket tipi eklendi: ${created.name}. Adını ve ölçülerini değiştirip Kaydet'e basın.`, "success");
+  }
+
+  async function deleteType() {
+    if (!editing) return;
+    if (!(await confirmDialog(`"${editing.name}" etiket tipi silinsin mi?`, "Sil"))) return;
+    await api.deleteLabelType(editing.id);
+    const [types, settings] = await Promise.all([loadLabelTypes(), api.settings()]);
+    setSettings(settings);
+    fillType(types.find((t) => t.id === settings.label_type_id) ?? types[0] ?? null);
+    markDirty();
+    renderPreview();
+    toast("Etiket tipi silindi.", "success");
+  }
+
+  async function switchType() {
+    const next = getLabelTypes().find((t) => t.id === Number(typeSelect.value)) ?? null;
+    if (typeDirty && editing && !(await confirmDialog("Bu etiket tipindeki kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?", "Devam et"))) {
+      typeSelect.value = String(editing.id);
+      return;
+    }
+    fillType(next);
+    markDirty();
+    renderPreview();
+  }
+  typeSelect.addEventListener("change", () => run(switchType));
+
   /** Checks the form and shows a live preview of the values (not yet saved). */
   function renderPreview() {
     const s = readForm();
-    const ok = checkForm(s);
+    const t = readType();
+    const ok = checkForm(s, t);
+    showPriceError.textContent = fieldErrors.get("t.show_price")?.error.textContent ?? "";
     preview.replaceChildren(
       h("div", { class: "muted small" }, "Önizleme (gerçek boyut)"),
-      ok ? labelPreview(PREVIEW_PRODUCT, s) : h("div", { class: "form-error" }, "Önizleme için kırmızı işaretli alanları düzeltin."),
+      !t
+        ? h("div", { class: "form-error" }, "Etiket tipi yok.")
+        : ok
+          ? labelPreview(SAMPLE_PRODUCT, t, s)
+          : h("div", { class: "form-error" }, "Önizleme için kırmızı işaretli alanları düzeltin."),
     );
   }
 
   async function save(e: Event) {
     e.preventDefault();
     formError.textContent = "";
-    if (!checkForm(readForm())) return;
+    if (!checkForm(readForm(), readType())) return;
     try {
       await saveForm();
       toast("Ayarlar kaydedildi.", "success");
-      dirtyText.textContent = "";
       renderPreview();
     } catch (err) {
-      formError.textContent = (err as Error).message;
+      formError.textContent = errorMessage(err);
     }
   }
 
@@ -170,22 +331,38 @@ export function createSettingsScreen(): Screen {
   const general = card(
     "Genel",
     "card-general",
-    h("label", { class: "field" }, h("span", {}, "Dükkan adı"), shopName, shopNameError),
-    ...STOCK_FIELDS.map(numberField),
+    h("label", { class: "field" }, h("span", {}, "Dükkan adı"), shopName, errorLine("s.shop_name", shopName)),
+    ...STOCK_FIELDS.map(settingField),
     h("p", { class: "muted small" }, "Stoğu bu sayı veya daha az olan ürünler Azalan Stok ekranında listelenir."),
   );
 
+  // The show_price error line is shown under the check boxes (a check box has no room for it).
+  fieldErrors.set("t.show_price", { input: showPrice, error: h("div", {}) });
   const label = card(
-    "Etiket",
+    "Etiket tipleri",
     "card-label",
+    h("p", { class: "muted small" }, "Her rulo için bir etiket tipi kaydedin. Etiket ekranında yazdırmadan önce tipi seçersiniz."),
+    h("div", { class: "row" }, typeSelect, newTypeButton, deleteTypeButton),
     h(
       "div",
       { class: "label-settings" },
       h(
         "div",
         {},
-        h("div", { class: "fields-grid" }, ...LABEL_FIELDS.map(numberField)),
+        h(
+          "div",
+          { class: "fields-grid" },
+          field("Tipin adı", typeName, "t.name"),
+          field("Düzen", layoutSelect, "t.layout"),
+          ...TYPE_FIELDS.map(typeField),
+        ),
         h("div", { class: "row checks" }, h("label", { class: "check" }, showName, " Ürün adını göster"), h("label", { class: "check" }, showPrice, " Fiyatı göster")),
+        showPriceError,
+        h(
+          "p",
+          { class: "muted small" },
+          "Kuyruklu takı etiketi: Etiket genişliği basılan kısımdır (iki yarım birlikte). Rulo genişliği arka kağıdın tüm genişliğidir (kuyruk dahil). Basılan kısım soldaysa soldan uzaklık 0 olur.",
+        ),
       ),
       preview,
     ),
@@ -197,7 +374,7 @@ export function createSettingsScreen(): Screen {
     h(
       "p",
       { class: "muted small" },
-      "Yazıcı seçilirse Yazdır düğmesi etiketleri pencere açmadan doğrudan yazıcıya gönderir. TSPL anlayan termal yazıcılar içindir (Xprinter, TSC ve benzerleri).",
+      "Yazıcı seçilirse Yazdır düğmesi etiketleri pencere açmadan doğrudan yazıcıya gönderir. Yazıcının dilini seçin: Xprinter ve TSC için TSPL, Argox için PPLA.",
     ),
     h(
       "label",
@@ -206,8 +383,10 @@ export function createSettingsScreen(): Screen {
       h("div", { class: "row" }, printerSelect, h("button", { type: "button", class: "btn", onclick: () => run(() => loadPrinters(printerSelect.value)) }, "Yenile")),
     ),
     printerStatus,
-    h("div", { class: "fields-grid" }, ...PRINTER_FIELDS.map(numberField)),
+    field("Yazıcı dili", languageSelect, "s.printer_language", false),
+    h("div", { class: "fields-grid" }, ...PRINTER_FIELDS.map(settingField)),
     h("label", { class: "check" }, rotate, " Etiketi 180° çevir (baskı ters çıkıyorsa)"),
+    pplaBlock,
     h("div", { class: "row" }, testButton),
   );
 
@@ -229,13 +408,22 @@ export function createSettingsScreen(): Screen {
   );
 
   // The update panel and backup link are not settings: their clicks do not mark the form as changed.
-  for (const part of [general, label, printer]) {
-    part.addEventListener("input", () => {
-      dirtyText.textContent = "Kaydedilmemiş değişiklik var.";
-      renderPreview();
-    });
+  // The label type list is not a value either: choosing another type is handled by switchType.
+  const onEdit = (isType: boolean) => (e: Event) => {
+    if (e.target === typeSelect) return;
+    if (isType) typeDirty = true;
+    else settingsDirty = true;
+    if (e.target === layoutSelect) showLayoutFields();
+    if (e.target === languageSelect) showLanguageFields();
+    markDirty();
+    renderPreview();
+  };
+  for (const part of [general, printer]) {
+    part.addEventListener("input", onEdit(false));
+    part.addEventListener("change", onEdit(false));
   }
-  printerSelect.addEventListener("change", () => (dirtyText.textContent = "Kaydedilmemiş değişiklik var."));
+  label.addEventListener("input", onEdit(true));
+  label.addEventListener("change", onEdit(true));
   const el = h("section", { class: "screen screen-settings" }, form);
 
   return {
@@ -243,12 +431,19 @@ export function createSettingsScreen(): Screen {
     el,
     show: () =>
       run(async () => {
-        setSettings(await api.settings());
+        const [settings, types] = await Promise.all([api.settings(), loadLabelTypes()]);
+        setSettings(settings);
         versionText.textContent = `Kurulu sürüm: ${(await api.health()).version}`;
-        fill(getSettings());
-        dirtyText.textContent = "";
+        fill(settings);
+        fillType(types.find((t) => t.id === settings.label_type_id) ?? types[0] ?? null);
+        settingsDirty = typeDirty = false;
+        markDirty();
         renderPreview();
-        await loadPrinters(getSettings().printer_name);
+        await loadPrinters(settings.printer_name);
       }),
   };
+}
+
+function readNumber(input: HTMLInputElement): number {
+  return input.value.trim() === "" ? Number.NaN : Number(input.value.replace(",", "."));
 }

@@ -1,5 +1,6 @@
-// App-wide state: the current settings (with change listeners) and the category list.
+// App-wide state: the current settings (with change listeners), the category list and the label types.
 
+import type { LabelType } from "../shared/labelTypes";
 import { DEFAULT_SETTINGS, type Category, type Settings } from "../shared/types";
 import { api } from "./api";
 
@@ -29,4 +30,19 @@ export async function loadCategories(): Promise<Category[]> {
 
 export function categoryOf(categoryId: number | null): Category | null {
   return categoryId === null ? null : (categories.find((c) => c.id === categoryId) ?? null);
+}
+
+let labelTypes: LabelType[] = [];
+
+export const getLabelTypes = () => labelTypes;
+
+/** Reads the label types again (after a change in Ayarlar) and returns them. */
+export async function loadLabelTypes(): Promise<LabelType[]> {
+  labelTypes = await api.labelTypes();
+  return labelTypes;
+}
+
+/** The label type of the last choice, or the first one. Null only before the list is loaded. */
+export function currentLabelType(): LabelType | null {
+  return labelTypes.find((t) => t.id === current.label_type_id) ?? labelTypes[0] ?? null;
 }

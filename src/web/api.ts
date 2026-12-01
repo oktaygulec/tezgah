@@ -24,6 +24,7 @@ import type {
 } from "../shared/types";
 import type { PriceChange } from "../shared/bulkPrice";
 import type { Discount } from "../shared/discount";
+import type { LabelType, LabelTypeInput } from "../shared/labelTypes";
 import type { StockMode, StockMovement } from "../shared/stock";
 import type { PeriodKind } from "../shared/report";
 
@@ -107,8 +108,16 @@ export const api = {
     request<OrderWithLines>("POST", "/api/orders", { lines, payment_type, cart_discount } satisfies NewOrder),
   settings: () => request<Settings>("GET", "/api/settings"),
   saveSettings: (s: Settings) => request<Settings>("PUT", "/api/settings", s),
+  /** Remembers the label type chosen on Etiket; the other settings stay as they are on the server. */
+  chooseLabelType: (id: number) => request<Settings>("PUT", "/api/settings", { label_type_id: id }),
   printers: () => request<PrinterList>("GET", "/api/printers"),
-  print: (labels: PrintLabelInput[]) => request<{ ok: true; count: number }>("POST", "/api/print", { labels }),
+  /** Prints on the chosen printer; the label type gives the roll size and gap. */
+  print: (labels: PrintLabelInput[], labelTypeId: number) =>
+    request<{ ok: true; count: number }>("POST", "/api/print", { labels, label_type_id: labelTypeId }),
+  labelTypes: () => request<LabelType[]>("GET", "/api/label-types"),
+  createLabelType: (input: LabelTypeInput) => request<LabelType>("POST", "/api/label-types", input),
+  updateLabelType: (id: number, input: LabelTypeInput) => request<LabelType>("PUT", `/api/label-types/${id}`, input),
+  deleteLabelType: (id: number) => request<{ ok: true }>("DELETE", `/api/label-types/${id}`),
   health: () => request<HealthResponse>("GET", "/api/health"),
   checkUpdate: () => request<UpdateInfo>("GET", "/api/update"),
   installUpdate: () => request<{ ok: true; version: string }>("POST", "/api/update"),

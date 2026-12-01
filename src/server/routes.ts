@@ -4,8 +4,10 @@ import { backupStamp, istanbulDay } from "../shared/time";
 import type { HealthResponse } from "../shared/types";
 import * as repo from "./db";
 import { HttpError } from "./db";
-import { buildTspl, bytesPerRow } from "../shared/tspl";
-import type { PrintLabelInput } from "../shared/types";
+import { buildPpla } from "../shared/ppla";
+import { buildTspl, bytesPerRow, DOTS_PER_MM } from "../shared/tspl";
+import type { PrintLabelInput, Settings } from "../shared/types";
+import type { LabelType } from "../shared/labelTypes";
 import { listPrinters, sendRaw } from "./printer";
 import * as stock from "./stock";
 import * as prices from "./prices";
@@ -57,6 +59,33 @@ const download = (body: BodyInit, type: string, filename: string) =>
   });
 
 const MAX_LABEL_DOTS = 2000; // 250 mm at 203 dpi
+
+/** Builds the print job in the printer's language. */
+function printJob(s: Settings, type: LabelType, labels: ReturnType<typeof readPrintLabels>): Uint8Array {
+  if (s.printer_language === "ppla") {
+    return buildPpla(
+      {
+        density: s.print_density,
+        speed: s.print_speed,
+        rotate180: s.print_rotate_180,
+        centerOnHeadDots: s.ppla_center_media ? Math.round(s.ppla_head_width_mm * DOTS_PER_MM) : 0,
+      },
+      labels,
+    );
+  }
+  return buildTspl(
+    {
+      // The full roll width: printers with a centred roll find the left edge of the label from it.
+      widthMm: type.paper_width_mm,
+      heightMm: type.height_mm,
+      gapMm: type.gap_mm,
+      density: s.print_density,
+      speed: s.print_speed,
+      rotate180: s.print_rotate_180,
+    },
+    labels,
+  );
+}
 
 /** Checks the labels sent by the page and decodes their bitmaps. */
 function readPrintLabels(input: unknown) {
@@ -201,6 +230,17 @@ export function apiRoutes(db: Database, hooks: AppHooks) {
       GET: safe(() => json(repo.getSettings(db))),
       PUT: safe(async (req) => json(repo.saveSettings(db, await readJson(req)))),
     },
+    "/api/label-types": {
+      GET: safe(() => json(repo.listLabelTypes(db))),
+      POST: safe(async (req) => json(repo.createLabelType(db, await readJson(req)), 201)),
+    },
+    "/api/label-types/:id": {
+      PUT: safe(async (req) => json(repo.updateLabelType(db, idParam(req.params.id), await readJson(req)))),
+      DELETE: safe((req) => {
+        repo.deleteLabelType(db, idParam(req.params.id));
+        return json({ ok: true });
+      }),
+    },
     "/api/backup": {
       GET: safe(() => download(new Uint8Array(db.serialize()), "application/octet-stream", `tezgah-${backupStamp()}.db`)),
     },
@@ -216,20 +256,13 @@ export function apiRoutes(db: Database, hooks: AppHooks) {
     "/api/print": {
       POST: safe(async (req, server) => {
         server.timeout(req, 120); // PowerShell start-up plus a large job can take a while
-        const labels = readPrintLabels(await readJson(req));
+        const body = await readJson(req);
+        const labels = readPrintLabels(body);
         const s = repo.getSettings(db);
         if (!s.printer_name) throw new HttpError(400, "Önce Ayarlar ekranında bir yazıcı seçin.");
-        const data = buildTspl(
-          {
-            widthMm: s.label_width_mm,
-            heightMm: s.label_height_mm,
-            gapMm: s.label_gap_mm,
-            density: s.print_density,
-            speed: s.print_speed,
-            rotate180: s.print_rotate_180,
-          },
-          labels,
-        );
+        const typeId = (body as { label_type_id?: unknown }).label_type_id;
+        const type = typeId === undefined ? repo.currentLabelType(db) : repo.getLabelType(db, idParam(String(typeId)));
+        const data = printJob(s, type, labels);
         try {
           await sendRaw(s.printer_name, data);
         } catch (e) {
