@@ -117,7 +117,8 @@ Sayfa yenilenirse yarım kalan sipariş kaybolmaz.
 - **Fotoğraf** isteğe bağlıdır. **Fotoğraf seç** ile bilgisayardan bir resim seçin. Program resmi küçültüp kaydeder.
 - **Favori** kutusunu işaretlerseniz ürün Satış ekranındaki **Ürün seç** listesinde görünür. Listedeki **☆** işaretine tıklayarak da favori ekleyip çıkarabilirsiniz.
 - Listeyi kategoriye göre süzmek için kategori kutusunu kullanın. Sadece favorileri görmek için **Favoriler** kutusunu işaretleyin.
-- Ürünün barkodu yoksa **Barkod oluştur** düğmesine basın. Program dükkana özel bir barkod verir.
+- Ürünün barkodu yoksa **Barkod oluştur** düğmesine basın. Program dükkana özel bir barkod verir. Barkodun biçimi **Ayarlar → Barkod sistemi** seçimine bağlıdır (bkz. **Kategori bazlı barkod**).
+- **Kategori bazlı** sistemde önce kategoriyi seçin, sonra **Barkod oluştur** düğmesine basın. Bu sistemde Kategori kutusu formun en üstündedir.
 - Barkod başka bir üründe kayıtlıysa form hemen uyarır ve o ürünün adını gösterir. Bu durumda ürün kaydedilmez. **Mevcut ürünü düzenle** düğmesi kayıtlı ürünü açar.
 - Hatalı bir alan kırmızı olur. Alanın altında ne yapmanız gerektiği yazar.
 - **Düzenle** ve **Sil** düğmeleri her satırdadır. Siparişte kullanılmış bir ürün silinemez.
@@ -146,10 +147,36 @@ Sayfa yenilenirse yarım kalan sipariş kaybolmaz.
 
 **Yönetim → Kategoriler** ekranı kategorileri listeler. İlk açılışta iki kategori vardır: **Balon** ve **Diğer**.
 
-- **Yeni Kategori** ile kategori ekleyin.
+- **Yeni Kategori** ile ana kategori ekleyin.
+- **Alt kategori ekle** ile bir ana kategorinin altına alt kategori ekleyin. Örnek: Takı altında Küpe ve Kolye. Alt kategorinin altına kategori eklenemez.
+- **Barkod numarası** kategori bazlı barkod için kullanılır. Program boştaki ilk numarayı yazar. Numarayı değiştirebilirsiniz. Aynı ana kategorideki iki alt kategori aynı numarayı alamaz. İki ana kategori de aynı numarayı alamaz.
+- **Barkod no** sütunu barkodun kategori kısmını gösterir. Örnek: Takı / Küpe için `0101`.
 - **Boş ve helyumlu olarak iki satış fiyatı var** kutusu açık olan kategorinin ürünleri iki fiyatlıdır. Balon kategorisinde bu kutu açıktır.
 - Bu kutuyu kapatırsanız o kategorideki ürünlerin helyumlu fiyatı silinir. Program önce sorar.
-- İçinde ürün olan kategori silinemez.
+- İçinde ürün veya alt kategori olan kategori silinemez.
+- Ürün listesinde bir ana kategori seçerseniz alt kategorilerinin ürünleri de görünür.
+
+### Kategori bazlı barkod
+
+**Ayarlar → Genel → Barkod sistemi** iki seçenek sunar:
+
+- **Standart**: 2 ile başlayan 13 haneli barkod (EAN-13). Bu seçenek varsayılandır.
+- **Kategori bazlı**: barkod = ana kategori no + alt kategori no + sıfırlar + ürün no.
+
+Kategori bazlı sistemde üç ayar vardır: **Ana kategori hanesi**, **Alt kategori hanesi** (1-3, varsayılan 2) ve **Barkod uzunluğu** (en çok 12, varsayılan 12). 2 hane ile en çok 99 ana kategori ve her birinde 99 alt kategori olur.
+
+Örnek (2 + 2 hane, 12 hane toplam): Takı 1, Küpe 1, Kolye 2, Çanta 2.
+
+| Ürün | Barkod |
+|---|---|
+| Altın küpe (Takı / Küpe) | `010100000001` |
+| Gümüş küpe (Takı / Küpe) | `010100000002` |
+| Gümüş kolye (Takı / Kolye) | `010200000001` |
+| Dior çanta (Çanta, alt kategori yok) | `020000000001` |
+
+- Haneleri ilk üründen önce seçin. Sonra değiştirirseniz kayıtlı barkodlar eski düzende kalır. Program aynı barkodu iki kez vermez.
+- Bir numaranın sığmayacağı kadar haneyi küçültemezsiniz. Program hangi kategorinin engel olduğunu yazar.
+- Numarası olmayan kategori için barkod oluşturulamaz. Önce Kategoriler ekranında numara verin.
 
 ## Stok
 

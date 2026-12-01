@@ -72,3 +72,83 @@ export function nextInStoreEan13(existing: Iterable<string>): string {
   }
   throw new Error("Mağaza içi barkod numaraları tükendi.");
 }
+
+// ---------- category based barcodes ----------
+
+/**
+ * How "Barkod oluştur" makes a code (setting barcode_mode).
+ * standard: in-store EAN-13 ("2" + sequence + check digit).
+ * category: <main category no><sub category no, or zeros><zeros><product no>, no check digit.
+ * Each part has a fixed number of digits (settings), so a code can always be read back.
+ * 2 + 2 digits, 12 in total: Takı 1 / Küpe 1, product 1 -> 0101 00000001 = "010100000001".
+ */
+export type BarcodeMode = "standard" | "category";
+export const BARCODE_MODES: BarcodeMode[] = ["standard", "category"];
+export const BARCODE_MODE_NAMES: Record<BarcodeMode, string> = { standard: "Standart", category: "Kategori bazlı" };
+
+/** The digit widths of a category based code. */
+export interface CategoryCodeFormat {
+  /** Digits of the main category number (1-3). */
+  main_digits: number;
+  /** Digits of the sub category number (1-3). */
+  sub_digits: number;
+  /** Total digits of the code. */
+  length: number;
+}
+
+export const MIN_CATEGORY_DIGITS = 1;
+export const MAX_CATEGORY_DIGITS = 3;
+/** The product number has at least this many digits. */
+export const MIN_PRODUCT_DIGITS = 2;
+export const MIN_CATEGORY_BARCODE_LENGTH = 4;
+/**
+ * At most 12 digits. A 13-digit code with a valid check digit by chance would print as EAN-13, and some
+ * scanners drop the first 0 of an EAN-13 (they treat it as UPC-A). Then the scan would not find the product.
+ */
+export const MAX_CATEGORY_BARCODE_LENGTH = 12;
+
+/** The highest category number for a digit width: 2 digits -> 99. */
+export const maxCategoryCode = (digits: number) => 10 ** digits - 1;
+
+export const isCategoryCode = (code: unknown, digits: number): code is number =>
+  typeof code === "number" && Number.isInteger(code) && code >= 1 && code <= maxCategoryCode(digits);
+
+/** Turkish error text when the widths do not go together, or null. */
+export function categoryFormatError(f: CategoryCodeFormat): string | null {
+  const ok = (n: number) => Number.isInteger(n) && n >= MIN_CATEGORY_DIGITS && n <= MAX_CATEGORY_DIGITS;
+  if (!ok(f.main_digits) || !ok(f.sub_digits)) return `Kategori hane sayısı ${MIN_CATEGORY_DIGITS} ile ${MAX_CATEGORY_DIGITS} arasında olmalı.`;
+  const min = Math.max(MIN_CATEGORY_BARCODE_LENGTH, f.main_digits + f.sub_digits + MIN_PRODUCT_DIGITS);
+  if (!Number.isInteger(f.length) || f.length < min || f.length > MAX_CATEGORY_BARCODE_LENGTH) {
+    return `Barkod uzunluğu ${min} ile ${MAX_CATEGORY_BARCODE_LENGTH} arasında olmalı (kategori haneleri + en az ${MIN_PRODUCT_DIGITS} ürün hanesi).`;
+  }
+  return null;
+}
+
+/** The category part of a code: main 1, sub 1 -> "0101"; main 2 without sub -> "0200" (2 + 2 digits). */
+export function categoryPrefix(f: CategoryCodeFormat, mainCode: number, subCode: number | null = null): string {
+  if (!isCategoryCode(mainCode, f.main_digits) || (subCode !== null && !isCategoryCode(subCode, f.sub_digits))) {
+    throw new Error(`Geçersiz kategori numarası: ${mainCode}/${subCode}`);
+  }
+  return String(mainCode).padStart(f.main_digits, "0") + String(subCode ?? 0).padStart(f.sub_digits, "0");
+}
+
+/** Category part + product number, filled with zeros to the total length: ("0101", 1, 12) -> "010100000001". */
+export function makeCategoryBarcode(prefix: string, seq: number, length: number): string {
+  if (!/^\d+$/.test(prefix) || length - prefix.length < 1) throw new Error(`Geçersiz kategori ön eki: ${prefix}`);
+  if (!Number.isInteger(seq) || seq < 1 || seq > 10 ** (length - prefix.length) - 1) throw new Error(`Geçersiz ürün numarası: ${seq}`);
+  return prefix + String(seq).padStart(length - prefix.length, "0");
+}
+
+/** Next free code of a category: one more than the highest code with this prefix and length. */
+export function nextCategoryBarcode(prefix: string, length: number, existing: Iterable<string>): string {
+  const used = new Set(existing);
+  const digits = length - prefix.length;
+  const pattern = new RegExp(`^${prefix}\\d{${digits}}$`);
+  let max = 0;
+  for (const code of used) if (pattern.test(code)) max = Math.max(max, Number(code.slice(prefix.length)));
+  for (let seq = max + 1; seq <= 10 ** digits - 1; seq++) {
+    const code = makeCategoryBarcode(prefix, seq, length);
+    if (!used.has(code)) return code;
+  }
+  throw new Error(`${prefix} ile başlayan barkod numaraları tükendi.`);
+}

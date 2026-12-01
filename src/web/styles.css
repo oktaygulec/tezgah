@@ -343,6 +343,7 @@ button.fav-tile:hover { border-color: var(--primary); background: #eff6ff; }
 .col-check { width: 44px; }
 .col-check input { width: 22px; height: 22px; }
 .row-skipped td { color: var(--muted); background: #f9fafb; }
+.cat-sub { padding-left: 32px; }
 .price-old { color: var(--muted); text-decoration: line-through; }
 .price-arrow { color: var(--muted); }
 .price-new { font-weight: 700; color: var(--primary); }

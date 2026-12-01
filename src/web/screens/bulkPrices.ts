@@ -241,7 +241,7 @@ export function createBulkPricesScreen(): Screen {
           "tr",
           { class: included ? "" : "row-skipped" },
           h("td", { class: "col-check" }, box),
-          h("td", {}, h("div", { class: "strong" }, p.name), h("div", { class: "muted small" }, p.barcode, cat && ` · ${cat.name}`)),
+          h("td", {}, h("div", { class: "strong" }, p.name), h("div", { class: "muted small" }, p.barcode, cat && ` · ${cat.full_name}`)),
           priceCell(p, "price_kurus", plan, included),
           helium && priceCell(p, "helium_price_kurus", plan, included),
           priceCell(p, "cost_kurus", plan, included),

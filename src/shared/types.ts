@@ -1,5 +1,6 @@
 // Shapes shared by the API and the web app.
 
+import { BARCODE_MODES, categoryFormatError, MAX_CATEGORY_BARCODE_LENGTH, MAX_CATEGORY_DIGITS, MIN_CATEGORY_BARCODE_LENGTH, MIN_CATEGORY_DIGITS, type BarcodeMode, type CategoryCodeFormat } from "./barcode";
 import type { Discount, DiscountKind } from "./discount";
 import type { BucketDef, Period } from "./report";
 
@@ -29,13 +30,27 @@ export interface Category {
   name: string;
   /** 1 = products have two sale prices: empty and with helium (balloons). */
   helium_pricing: 0 | 1;
-  /** Number of products in the category. */
+  /** Main category of a sub category; null for a main category. Only one level. */
+  parent_id: number | null;
+  /** Barcode number of the category, 1-9 (unique among its siblings); null = none. */
+  code: number | null;
+  /** 2-digit barcode prefix ("10" main, "11" sub), or null when the category or its main category has no number. */
+  prefix: string | null;
+  /** "Takı" for a main category, "Takı / Küpe" for a sub category. */
+  full_name: string;
+  /** Number of products in the category (its sub categories not included). */
   product_count: number;
+  /** Number of sub categories. */
+  sub_count: number;
 }
 
 export interface CategoryInput {
   name: string;
   helium_pricing: boolean;
+  /** null or missing = main category. */
+  parent_id?: number | null;
+  /** 1-9, null = no number. Missing: the next free number (new category) or the saved number (edit). */
+  code?: number | null;
 }
 
 /** URL of the product photo, or null when the product has none. */
@@ -179,7 +194,22 @@ export interface Settings {
   ppla_head_width_mm: number;
   /** Products with this stock or less are listed in Azalan Stok. */
   low_stock_threshold: number;
+  /** How "Barkod oluştur" makes a new code. */
+  barcode_mode: BarcodeMode;
+  /** Kategori bazlı: total number of digits of a new barcode. */
+  category_barcode_length: number;
+  /** Kategori bazlı: digits of the main category number (2 -> 01-99). */
+  category_main_digits: number;
+  /** Kategori bazlı: digits of the sub category number (2 -> 01-99). */
+  category_sub_digits: number;
 }
+
+/** The digit widths of category based barcodes, from the settings. */
+export const categoryCodeFormat = (s: Settings): CategoryCodeFormat => ({
+  main_digits: s.category_main_digits,
+  sub_digits: s.category_sub_digits,
+  length: s.category_barcode_length,
+});
 
 export const DEFAULT_SETTINGS: Settings = {
   shop_name: "Tezgah",
@@ -194,6 +224,10 @@ export const DEFAULT_SETTINGS: Settings = {
   ppla_center_media: true,
   ppla_head_width_mm: 108,
   low_stock_threshold: 5,
+  barcode_mode: "standard",
+  category_barcode_length: 12,
+  category_main_digits: 2,
+  category_sub_digits: 2,
 };
 
 export type NumericSettingKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
@@ -207,10 +241,13 @@ export const SETTING_RANGES: Record<NumericSettingKey, [number, number]> = {
   print_offset_y_mm: [-10, 10],
   ppla_head_width_mm: [25, 220],
   low_stock_threshold: [0, 100000],
+  category_barcode_length: [MIN_CATEGORY_BARCODE_LENGTH, MAX_CATEGORY_BARCODE_LENGTH],
+  category_main_digits: [MIN_CATEGORY_DIGITS, MAX_CATEGORY_DIGITS],
+  category_sub_digits: [MIN_CATEGORY_DIGITS, MAX_CATEGORY_DIGITS],
 };
 
 /** Settings that must be whole numbers. */
-const INTEGER_SETTINGS: NumericSettingKey[] = ["label_type_id", "print_density", "print_speed", "low_stock_threshold"];
+const INTEGER_SETTINGS: NumericSettingKey[] = ["label_type_id", "print_density", "print_speed", "low_stock_threshold", "category_barcode_length", "category_main_digits", "category_sub_digits"];
 
 export const SETTING_LABELS: Record<NumericSettingKey, string> = {
   label_type_id: "Etiket tipi",
@@ -220,6 +257,9 @@ export const SETTING_LABELS: Record<NumericSettingKey, string> = {
   print_offset_y_mm: "Aşağı kaydır (mm)",
   ppla_head_width_mm: "Baskı kafası genişliği (mm)",
   low_stock_threshold: "Azalan stok sınırı (adet)",
+  category_barcode_length: "Barkod uzunluğu (hane)",
+  category_main_digits: "Ana kategori hanesi",
+  category_sub_digits: "Alt kategori hanesi",
 };
 
 /** Validates a settings object; returns a Turkish error text or null. */
@@ -240,6 +280,11 @@ export function settingsErrors(s: Settings): SettingsErrors {
   }
   if (typeof s.printer_name !== "string" || s.printer_name.length > 200) errors.printer_name = "Yazıcı adı hatalı.";
   if (!PRINTER_LANGUAGES.includes(s.printer_language)) errors.printer_language = "Yazıcı dili hatalı.";
+  if (!BARCODE_MODES.includes(s.barcode_mode)) errors.barcode_mode = "Barkod sistemi hatalı.";
+  if (!errors.category_barcode_length && !errors.category_main_digits && !errors.category_sub_digits) {
+    const formatError = categoryFormatError(categoryCodeFormat(s));
+    if (formatError) errors.category_barcode_length = formatError;
+  }
   return errors;
 }
 

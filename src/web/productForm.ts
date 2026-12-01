@@ -10,7 +10,7 @@ import { parseQuantity, stockQuantityError } from "../shared/stock";
 import { barcodeError, costTextError, heliumTextError, MAX_BARCODE_LENGTH, MAX_NAME_LENGTH, nameError, priceTextError } from "../shared/validate";
 import { api, findProduct } from "./api";
 import { shrinkImage } from "./image";
-import { categoryOf, getCategories } from "./state";
+import { categoryOf, getCategories, getSettings } from "./state";
 import { errorMessage, h, openDialog, toast } from "./ui";
 
 type FormResult = { saved: Product } | { editInstead: Product };
@@ -70,11 +70,19 @@ function openProductDialog(opts: { product?: Product; barcode?: string }): Promi
       placeholder: "40,00",
       value: product && product.helium_price_kurus !== null ? formatMoneyPlain(product.helium_price_kurus) : "",
     });
+    // Kategori bazlı barkod: "Barkod oluştur" needs the category, so the category comes first in the form.
+    const byCategory = getSettings().barcode_mode === "category";
     const category = h(
       "select",
       { class: "input", name: "category" },
       h("option", { value: "" }, "Kategori yok"),
-      ...getCategories().map((c) => h("option", { value: String(c.id), selected: c.id === product?.category_id }, c.name + (c.helium_pricing ? " (boş / helyumlu fiyat)" : ""))),
+      ...getCategories().map((c) =>
+        h(
+          "option",
+          { value: String(c.id), selected: c.id === product?.category_id },
+          c.full_name + (c.helium_pricing ? " (boş / helyumlu fiyat)" : "") + (byCategory && c.prefix ? ` — ${c.prefix}` : ""),
+        ),
+      ),
     );
     const favorite = h("input", { type: "checkbox", checked: product?.favorite === 1 });
     const profitInfo = h("div", { class: "field-info" });
@@ -83,7 +91,12 @@ function openProductDialog(opts: { product?: Product; barcode?: string }): Promi
 
     const generate = h("button", { type: "button", class: "btn", onclick: () => void generateBarcode() }, "Barkod oluştur");
     const duplicateBox = h("div", { class: "duplicate", hidden: true });
-    const barcodeField = field("Barkod", h("div", { class: "row" }, barcode, generate), duplicateBox);
+    const barcodeField = field(
+      "Barkod",
+      h("div", { class: "row" }, barcode, generate),
+      byCategory ? h("div", { class: "muted small" }, "Kategori bazlı barkod: önce kategoriyi seçin, sonra \"Barkod oluştur\"a basın.") : undefined,
+    );
+    barcodeField.wrap.append(duplicateBox);
     const nameField = field("Ürün adı", name);
     const priceField = field("Satış fiyatı (₺)", price);
     const heliumField = field("Helyumlu satış fiyatı (₺)", helium);
@@ -260,8 +273,13 @@ function openProductDialog(opts: { product?: Product; barcode?: string }): Promi
 
     async function generateBarcode() {
       formError.textContent = "";
+      if (byCategory && !category.value) {
+        formError.textContent = "Kategori bazlı barkod için önce kategoriyi seçin.";
+        category.focus();
+        return;
+      }
       try {
-        barcode.value = (await api.nextBarcode()).barcode;
+        barcode.value = (await api.nextBarcode(byCategory ? Number(category.value) : null)).barcode;
         duplicate = null;
         renderDuplicate();
         touched.add(barcode);
@@ -341,9 +359,10 @@ function openProductDialog(opts: { product?: Product; barcode?: string }): Promi
         h(
           "div",
           { class: "form-col" },
+          byCategory && categoryField.wrap,
           barcodeField.wrap,
           nameField.wrap,
-          categoryField.wrap,
+          !byCategory && categoryField.wrap,
           h("div", { class: "price-fields" }, priceField.wrap, heliumField.wrap),
           costField.wrap,
           !product && stockField.wrap,

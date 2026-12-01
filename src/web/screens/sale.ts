@@ -47,7 +47,7 @@ async function pickFavorite(): Promise<Pick | null> {
     function render() {
       const shown = favorites.filter((p) => matchesSearch(p, search.value));
       const groups = [
-        ...getCategories().map((c) => ({ name: c.name, items: shown.filter((p) => p.category_id === c.id) })),
+        ...getCategories().map((c) => ({ name: c.full_name, items: shown.filter((p) => p.category_id === c.id) })),
         { name: "Kategorisi olmayanlar", items: shown.filter((p) => !getCategories().some((c) => c.id === p.category_id)) },
       ].filter((g) => g.items.length > 0);
       grid.replaceChildren(

@@ -1,7 +1,8 @@
 // The category drop-down of the product lists: all, one category, or products without a category.
+// A main category also shows the products of its sub categories.
 
 import type { Product } from "../shared/types";
-import { getCategories } from "./state";
+import { categoryOf, getCategories } from "./state";
 import { h } from "./ui";
 
 const ALL = "all";
@@ -23,14 +24,17 @@ export function categoryFilter(onChange: () => void): CategoryFilter {
       const current = el.value || ALL;
       el.replaceChildren(
         h("option", { value: ALL }, "Tüm kategoriler"),
-        ...getCategories().map((c) => h("option", { value: String(c.id) }, c.name)),
+        ...getCategories().map((c) => h("option", { value: String(c.id) }, c.full_name)),
         h("option", { value: NONE }, "Kategorisi olmayanlar"),
       );
       el.value = [...el.options].some((o) => o.value === current) ? current : ALL;
     },
     matches(p) {
       const v = el.value;
-      return v === ALL || !v ? true : v === NONE ? p.category_id === null : p.category_id === Number(v);
+      if (v === ALL || !v) return true;
+      if (v === NONE) return p.category_id === null;
+      const id = Number(v);
+      return p.category_id === id || categoryOf(p.category_id)?.parent_id === id;
     },
   };
 }

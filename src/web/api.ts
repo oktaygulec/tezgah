@@ -88,7 +88,8 @@ export const api = {
   createCategory: (input: CategoryInput) => request<Category>("POST", "/api/categories", input),
   updateCategory: (id: number, input: CategoryInput) => request<Category>("PUT", `/api/categories/${id}`, input),
   deleteCategory: (id: number) => request<{ ok: true }>("DELETE", `/api/categories/${id}`),
-  nextBarcode: () => request<{ barcode: string }>("GET", "/api/barcode/next"),
+  nextBarcode: (categoryId: number | null) =>
+    request<{ barcode: string }>("GET", `/api/barcode/next${categoryId === null ? "" : `?category_id=${categoryId}`}`),
   importCsv: (text: string) => request<ImportResult>("POST", "/api/products/import", undefined, text),
   orders: (day?: string, payment?: PaymentType) => {
     const q = new URLSearchParams();

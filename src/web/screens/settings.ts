@@ -2,6 +2,7 @@
 // The Kaydet bar stays at the top of the screen. Kaydet saves the settings and the label type that is open
 // in the Etiket tipleri card.
 
+import { BARCODE_MODE_NAMES, BARCODE_MODES, categoryFormatError, categoryPrefix, makeCategoryBarcode, maxCategoryCode, type BarcodeMode } from "../../shared/barcode";
 import {
   LABEL_LAYOUTS,
   LABEL_TYPE_LABELS,
@@ -57,6 +58,11 @@ const PRINTER_FIELDS: [NumericSettingKey, number][] = [
 ];
 const PPLA_FIELDS: [NumericSettingKey, number][] = [["ppla_head_width_mm", 1]];
 const STOCK_FIELDS: [NumericSettingKey, number][] = [["low_stock_threshold", 1]];
+const BARCODE_FIELDS: [NumericSettingKey, number][] = [
+  ["category_main_digits", 1],
+  ["category_sub_digits", 1],
+  ["category_barcode_length", 1],
+];
 const NO_PRINTER = "";
 
 type Input = HTMLInputElement | HTMLSelectElement;
@@ -72,6 +78,8 @@ export function createSettingsScreen(): Screen {
     { class: "input" },
     ...PRINTER_LANGUAGES.map((l) => h("option", { value: l }, PRINTER_LANGUAGE_NAMES[l])),
   );
+  const barcodeMode = h("select", { class: "input" }, ...BARCODE_MODES.map((m) => h("option", { value: m }, BARCODE_MODE_NAMES[m])));
+  const barcodeModeHint = h("p", { class: "muted small" });
   const rotate = h("input", { type: "checkbox" });
   const centerMedia = h("input", { type: "checkbox" });
   const printerStatus = h("div", { class: "muted small" });
@@ -91,7 +99,7 @@ export function createSettingsScreen(): Screen {
   let typeDirty = false;
 
   const numberInput = (min: number, max: number, step: number) => h("input", { class: "input input-number input-fill", type: "number", min, max, step });
-  for (const [key, step] of [...PRINTER_FIELDS, ...PPLA_FIELDS, ...STOCK_FIELDS]) numbers.set(key, numberInput(...SETTING_RANGES[key], step));
+  for (const [key, step] of [...PRINTER_FIELDS, ...PPLA_FIELDS, ...STOCK_FIELDS, ...BARCODE_FIELDS]) numbers.set(key, numberInput(...SETTING_RANGES[key], step));
   for (const [key, step] of TYPE_FIELDS) typeNumbers.set(key, numberInput(...LABEL_TYPE_RANGES[key], step));
 
   /** Error line under each checked input. Keys: "s.<setting>" and "t.<label type field>". */
@@ -174,8 +182,31 @@ export function createSettingsScreen(): Screen {
     rotate.checked = s.print_rotate_180;
     centerMedia.checked = s.ppla_center_media;
     languageSelect.value = s.printer_language;
+    barcodeMode.value = s.barcode_mode;
     showLanguageFields();
+    showBarcodeModeHint();
   }
+
+  function showBarcodeModeHint() {
+    const byCategory = barcodeMode.value === "category";
+    barcodeFields.hidden = !byCategory;
+    const f = {
+      main_digits: readNumber(numbers.get("category_main_digits")!),
+      sub_digits: readNumber(numbers.get("category_sub_digits")!),
+      length: readNumber(numbers.get("category_barcode_length")!),
+    };
+    const ok = !categoryFormatError(f);
+    const example = (main: number, sub: number | null) => makeCategoryBarcode(categoryPrefix(f, main, sub), 1, f.length);
+    barcodeModeHint.textContent = !byCategory
+      ? "Standart: 2 ile başlayan 13 haneli mağaza içi barkod (EAN-13)."
+      : "Kategori bazlı: ana kategori no + alt kategori no (yoksa sıfır) + sıfırlar + ürün no." +
+        (ok
+          ? ` Örnek: Takı 1 / Küpe 1, ilk ürün → ${example(1, 1)}. Çanta 2, ilk ürün → ${example(2, null)}.` +
+            ` En çok ${maxCategoryCode(f.main_digits)} ana kategori, her birinde ${maxCategoryCode(f.sub_digits)} alt kategori.`
+          : "") +
+        " Numaraları Yönetim → Kategoriler ekranında verin. Haneleri ilk üründen önce seçin: sonra değiştirirseniz eski barkodlar eski düzende kalır.";
+  }
+
 
   function showLanguageFields() {
     pplaBlock.hidden = languageSelect.value !== "ppla";
@@ -208,6 +239,7 @@ export function createSettingsScreen(): Screen {
       shop_name: shopName.value.trim(),
       printer_name: printerSelect.value,
       printer_language: languageSelect.value as PrinterLanguage,
+      barcode_mode: barcodeMode.value as BarcodeMode,
       print_rotate_180: rotate.checked,
       ppla_center_media: centerMedia.checked,
     };
@@ -332,12 +364,16 @@ export function createSettingsScreen(): Screen {
   const card = (title: string, cls: string, ...children: (Node | string | false)[]) =>
     h("section", { class: `settings-card ${cls}` }, h("h2", {}, title), ...children);
 
+  const barcodeFields = h("div", { class: "fields-grid" }, ...BARCODE_FIELDS.map(settingField));
   const general = card(
     "Genel",
     "card-general",
     h("label", { class: "field" }, h("span", {}, "Dükkan adı"), shopName, errorLine("s.shop_name", shopName)),
     ...STOCK_FIELDS.map(settingField),
     h("p", { class: "muted small" }, "Stoğu bu sayı veya daha az olan ürünler Azalan Stok ekranında listelenir."),
+    field("Barkod sistemi (Barkod oluştur)", barcodeMode, "s.barcode_mode", false),
+    barcodeFields,
+    barcodeModeHint,
   );
 
   // The show_price error line is shown under the check boxes (a check box has no room for it).
@@ -419,6 +455,7 @@ export function createSettingsScreen(): Screen {
     else settingsDirty = true;
     if (e.target === layoutSelect) showLayoutFields();
     if (e.target === languageSelect) showLanguageFields();
+    if (e.target === barcodeMode || BARCODE_FIELDS.some(([key]) => e.target === numbers.get(key))) showBarcodeModeHint();
     markDirty();
     renderPreview();
   };

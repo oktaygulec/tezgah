@@ -36,7 +36,7 @@ export function createPriceScreen(): Screen {
           "div",
           { class: "price-info" },
           h("div", { class: "price-name" }, product.name),
-          category && h("div", { class: "muted price-category" }, category.name),
+          category && h("div", { class: "muted price-category" }, category.full_name),
           prices,
           h("div", { class: `price-stock${product.stock_qty <= 0 ? " stock-low" : ""}` }, `Stok: ${product.stock_qty} adet`),
           h("div", { class: "muted" }, product.barcode),

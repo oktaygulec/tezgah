@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { nextInStoreEan13 } from "../shared/barcode";
+import { categoryPrefix, isCategoryCode, maxCategoryCode, nextCategoryBarcode, nextInStoreEan13 } from "../shared/barcode";
 import { parseProductCsv } from "../shared/csv";
 import { discountShapeError, normalizeDiscount, type Discount } from "../shared/discount";
 import { lineTotal, MAX_QUANTITY, priceOrder } from "../shared/order";
@@ -16,6 +16,7 @@ import {
 } from "../shared/labelTypes";
 import { barcodeError, categoryNameError, costKurusError, heliumKurusError, nameError, priceKurusError } from "../shared/validate";
 import {
+  categoryCodeFormat,
   DEFAULT_SETTINGS,
   PAYMENT_TYPES,
   salePrice,
@@ -60,7 +61,9 @@ CREATE TABLE IF NOT EXISTS products (
 CREATE TABLE IF NOT EXISTS categories (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  helium_pricing INTEGER NOT NULL DEFAULT 0
+  helium_pricing INTEGER NOT NULL DEFAULT 0,
+  parent_id INTEGER REFERENCES categories(id),
+  code INTEGER
 );
 CREATE TABLE IF NOT EXISTS product_images (
   product_id INTEGER PRIMARY KEY REFERENCES products(id),
@@ -150,7 +153,7 @@ export function openDatabase(file: string): Database {
   migrate(db);
   // The first start with categories (new database, or an update from 1.4 or older) adds two categories.
   if (newCategoriesTable) {
-    db.query("INSERT INTO categories (name, helium_pricing) VALUES ('Balon', 1), ('Diğer', 0)").run();
+    db.query("INSERT INTO categories (name, helium_pricing, code) VALUES ('Balon', 1, 1), ('Diğer', 0, 2)").run();
   }
   if (newLabelTypesTable) seedLabelTypes(db);
   return db;
@@ -221,6 +224,16 @@ function migrate(db: Database) {
   if (!has("orders", "cart_discount_kind")) db.run("ALTER TABLE orders ADD COLUMN cart_discount_kind TEXT CHECK (cart_discount_kind IN ('percent', 'amount'))");
   if (!has("orders", "cart_discount_value")) db.run("ALTER TABLE orders ADD COLUMN cart_discount_value INTEGER CHECK (cart_discount_value >= 0)");
   if (!has("orders", "cart_discount_kurus")) db.run("ALTER TABLE orders ADD COLUMN cart_discount_kurus INTEGER CHECK (cart_discount_kurus >= 0)");
+  // 1.11.0: sub categories and category numbers for category based barcodes.
+  if (!has("categories", "parent_id")) db.run("ALTER TABLE categories ADD COLUMN parent_id INTEGER REFERENCES categories(id)");
+  if (!has("categories", "code")) {
+    db.run("ALTER TABLE categories ADD COLUMN code INTEGER");
+    // The existing (main) categories get the numbers 1, 2, 3... in the order they were made, up to the
+    // highest number of the default width (99).
+    const ids = db.query("SELECT id FROM categories ORDER BY id LIMIT ?").all(maxCategoryCode(DEFAULT_SETTINGS.category_main_digits)) as { id: number }[];
+    const setCode = db.query("UPDATE categories SET code = ? WHERE id = ?");
+    ids.forEach((row, i) => setCode.run(i + 1, row.id));
+  }
 }
 
 const now = () => new Date().toISOString();
@@ -409,13 +422,44 @@ export function getProductImage(db: Database, id: number): { mime: string; data:
 
 // ---------- categories ----------
 
+type CategoryRow = Omit<Category, "prefix" | "full_name" | "sub_count">;
+
+/** Main categories by name, each one followed by its sub categories by name. */
 export function listCategories(db: Database): Category[] {
-  return db
+  const rows = db
     .query(
-      `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
-       FROM categories c ORDER BY c.name COLLATE NOCASE`,
+      `SELECT c.id, c.name, c.helium_pricing, c.parent_id, c.code,
+              (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS product_count
+       FROM categories c`,
     )
-    .all() as Category[];
+    .all() as CategoryRow[];
+  // Turkish order (SQLite NOCASE puts Ç, Ğ, İ, Ö, Ş, Ü after Z).
+  rows.sort((a, b) => a.name.localeCompare(b.name, "tr", { sensitivity: "base" }));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const format = categoryCodeFormat(getSettings(db));
+  // No prefix when a number is missing or does not fit the digit width of the settings.
+  const prefixOf = (r: CategoryRow): string | null => {
+    const main = r.parent_id === null ? r : byId.get(r.parent_id);
+    const sub = r.parent_id === null ? null : r.code;
+    if (!main || main.code === null || (r.parent_id !== null && sub === null)) return null;
+    if (!isCategoryCode(main.code, format.main_digits) || (sub !== null && !isCategoryCode(sub, format.sub_digits))) return null;
+    return categoryPrefix(format, main.code, sub);
+  };
+  const full = (r: CategoryRow): Category => {
+    const parent = r.parent_id === null ? undefined : byId.get(r.parent_id);
+    return {
+      ...r,
+      prefix: prefixOf(r),
+      full_name: parent ? `${parent.name} / ${r.name}` : r.name,
+      sub_count: rows.filter((x) => x.parent_id === r.id).length,
+    };
+  };
+  const result: Category[] = [];
+  for (const main of rows.filter((r) => r.parent_id === null || !byId.has(r.parent_id))) {
+    result.push(full(main));
+    for (const sub of rows.filter((r) => r.parent_id === main.id)) result.push(full(sub));
+  }
+  return result;
 }
 
 function getCategory(db: Database, id: number): Category {
@@ -424,28 +468,74 @@ function getCategory(db: Database, id: number): Category {
   return category;
 }
 
-function validateCategoryInput(db: Database, input: unknown, exceptId?: number): { name: string; helium: number } {
+type CategoryValues = { name: string; helium: number; parentId: number | null; code: number | null };
+
+/** The lowest number that no sibling (same main category, or another main category) uses; null when all are used. */
+function freeCategoryCode(siblings: Category[], max: number): number | null {
+  const used = new Set(siblings.map((c) => c.code));
+  for (let n = 1; n <= max; n++) if (!used.has(n)) return n;
+  return null;
+}
+
+function validateCategoryInput(db: Database, input: unknown, existing?: Category): CategoryValues {
   const body = (input ?? {}) as Record<string, unknown>;
   const name = typeof body.name === "string" ? body.name.trim() : "";
-  const error = categoryNameError(name) ?? (typeof body.helium_pricing !== "boolean" ? "Helyumlu fiyat seçeneği geçersiz." : null);
+  const parentRaw = body.parent_id ?? null;
+  const error =
+    categoryNameError(name) ??
+    (typeof body.helium_pricing !== "boolean" ? "Helyumlu fiyat seçeneği geçersiz." : null) ??
+    (parentRaw !== null && !(Number.isSafeInteger(parentRaw) && (parentRaw as number) > 0) ? "Üst kategori geçersiz." : null);
   if (error) throw new HttpError(400, error);
   const other = db.query("SELECT id FROM categories WHERE name = ? COLLATE NOCASE").get(name) as { id: number } | null;
-  if (other && other.id !== exceptId) throw new HttpError(409, `Bu adla bir kategori zaten var: ${name}`);
-  return { name, helium: body.helium_pricing ? 1 : 0 };
+  if (other && other.id !== existing?.id) throw new HttpError(409, `Bu adla bir kategori zaten var: ${name}`);
+
+  const all = listCategories(db);
+  const parentId = parentRaw as number | null;
+  if (parentId !== null) {
+    const parent = all.find((c) => c.id === parentId);
+    if (!parent) throw new HttpError(400, "Seçilen üst kategori artık yok. Listeyi yenileyip tekrar seçin.");
+    if (parent.parent_id !== null) throw new HttpError(400, "Alt kategorinin altına kategori eklenemez. Bir ana kategori seçin.");
+    if (parent.id === existing?.id) throw new HttpError(400, "Kategori kendi altına taşınamaz.");
+    if (existing && existing.sub_count > 0) {
+      throw new HttpError(409, `"${existing.name}" kategorisinin alt kategorileri var. Alt kategorisi olan bir kategori başka kategorinin altına taşınamaz.`);
+    }
+  }
+  const format = categoryCodeFormat(getSettings(db));
+  const digits = parentId === null ? format.main_digits : format.sub_digits;
+  const max = maxCategoryCode(digits);
+  if (body.code !== undefined && body.code !== null && !isCategoryCode(body.code, digits)) {
+    throw new HttpError(400, `${parentId === null ? "Ana" : "Alt"} kategori numarası 1 ile ${max} arasında olmalı (Ayarlar'da ${digits} hane).`);
+  }
+  const siblings = all.filter((c) => c.parent_id === parentId && c.id !== existing?.id);
+  let code: number | null;
+  if (body.code !== undefined) code = body.code as number | null;
+  // Missing: keep the saved number when it still fits and is free among the siblings, else take the next free one.
+  else if (existing && existing.parent_id === parentId && isCategoryCode(existing.code, digits) && !siblings.some((c) => c.code === existing.code)) code = existing.code;
+  else code = freeCategoryCode(siblings, max);
+  if (code !== null) {
+    const taken = siblings.find((c) => c.code === code);
+    if (taken) throw new HttpError(409, `Barkod numarası ${code} zaten "${taken.full_name}" kategorisinde kullanılıyor.`);
+  }
+  return { name, helium: body.helium_pricing ? 1 : 0, parentId, code };
 }
 
 export function createCategory(db: Database, input: unknown): Category {
   const c = validateCategoryInput(db, input);
-  const { id } = db.query("INSERT INTO categories (name, helium_pricing) VALUES (?, ?) RETURNING id").get(c.name, c.helium) as { id: number };
+  const { id } = db
+    .query("INSERT INTO categories (name, helium_pricing, parent_id, code) VALUES (?, ?, ?, ?) RETURNING id")
+    .get(c.name, c.helium, c.parentId, c.code) as { id: number };
   return getCategory(db, id);
 }
 
-/** Renames a category or changes its pricing. Without helium pricing, its products lose their helium price. */
+/**
+ * Renames a category, changes its pricing, its main category or its barcode number.
+ * Without helium pricing, its products lose their helium price. Saved product barcodes never change.
+ */
 export function updateCategory(db: Database, id: number, input: unknown): Category {
-  getCategory(db, id);
-  const c = validateCategoryInput(db, input, id);
+  const existing = getCategory(db, id);
+  const c = validateCategoryInput(db, input, existing);
   db.transaction(() => {
-    db.query("UPDATE categories SET name = ?, helium_pricing = ? WHERE id = ?").run(c.name, c.helium, id);
+    db.query("UPDATE categories SET name = ?, helium_pricing = ?, parent_id = ?, code = ? WHERE id = ?").run(c.name, c.helium, c.parentId, c.code, id);
     if (!c.helium) db.query("UPDATE products SET helium_price_kurus = NULL WHERE category_id = ?").run(id);
   })();
   return getCategory(db, id);
@@ -453,6 +543,9 @@ export function updateCategory(db: Database, id: number, input: unknown): Catego
 
 export function deleteCategory(db: Database, id: number): void {
   const category = getCategory(db, id);
+  if (category.sub_count > 0) {
+    throw new HttpError(409, `"${category.name}" kategorisinin ${category.sub_count} alt kategorisi var. Önce alt kategorileri silin.`);
+  }
   if (category.product_count > 0) {
     throw new HttpError(409, `"${category.name}" kategorisinde ${category.product_count} ürün var. Önce ürünleri başka kategoriye taşıyın.`);
   }
@@ -470,7 +563,29 @@ export function deleteProduct(db: Database, id: number): void {
   })();
 }
 
-export function nextBarcode(db: Database): string {
+/**
+ * The code for "Barkod oluştur", by the barcode_mode setting.
+ * standard: the next in-store EAN-13. category: the next code of the category (it must have a prefix),
+ * with the length of the setting category_barcode_length.
+ */
+export function nextBarcode(db: Database, categoryId: number | null = null): string {
+  if (getSettings(db).barcode_mode === "category") {
+    if (categoryId === null) throw new HttpError(400, "Kategori bazlı barkod için önce ürünün kategorisini seçin.");
+    const category = getCategory(db, categoryId);
+    if (!category.prefix) {
+      const missing = category.code === null ? `"${category.full_name}"` : `"${category.full_name}" kategorisinin ana kategorisinin`;
+      throw new HttpError(400, `${missing} barkod numarası yok. Yönetim → Kategoriler ekranında bir numara verin.`);
+    }
+    const length = getSettings(db).category_barcode_length;
+    const rows = db.query("SELECT barcode FROM products WHERE barcode LIKE ? AND length(barcode) = ?").all(`${category.prefix}%`, length) as {
+      barcode: string;
+    }[];
+    try {
+      return nextCategoryBarcode(category.prefix, length, rows.map((r) => r.barcode));
+    } catch (e) {
+      throw new HttpError(409, (e as Error).message);
+    }
+  }
   const rows = db.query("SELECT barcode FROM products WHERE barcode LIKE '2%' AND length(barcode) = 13").all() as {
     barcode: string;
   }[];
@@ -712,11 +827,27 @@ export function saveSettings(db: Database, input: unknown): Settings {
   const error = validateSettings(merged);
   if (error) throw new HttpError(400, error);
   if (merged.label_type_id !== 0 && !findLabelType(db, merged.label_type_id)) throw new HttpError(400, "Etiket tipi bulunamadı.");
+  assertCategoryCodesFit(db, merged);
   const upsert = db.query("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
   db.transaction(() => {
     for (const [key, value] of Object.entries(merged)) upsert.run(key, JSON.stringify(value));
   })();
   return merged;
+}
+
+/** A smaller digit width must still hold every saved category number. */
+function assertCategoryCodesFit(db: Database, s: Settings) {
+  const rows = db.query("SELECT name, parent_id, code FROM categories WHERE code IS NOT NULL").all() as { name: string; parent_id: number | null; code: number }[];
+  for (const r of rows) {
+    const main = r.parent_id === null;
+    const digits = main ? s.category_main_digits : s.category_sub_digits;
+    if (!isCategoryCode(r.code, digits)) {
+      throw new HttpError(
+        409,
+        `"${r.name}" kategorisinin numarası ${r.code}. ${main ? "Ana" : "Alt"} kategori hanesi en az ${String(r.code).length} olmalı. Önce Kategoriler ekranında numarayı küçültün.`,
+      );
+    }
+  }
 }
 
 // ---------- label types ----------

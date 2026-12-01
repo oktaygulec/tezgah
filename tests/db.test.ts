@@ -455,6 +455,122 @@ describe("favorites and photos", () => {
   });
 });
 
+describe("sub categories and category based barcodes", () => {
+  const byCategory = (db: ReturnType<typeof fresh>) => repo.saveSettings(db, { barcode_mode: "category" });
+
+  test("the seeded categories have the numbers 1 and 2; new ones take the next free number", () => {
+    const db = fresh();
+    expect(repo.listCategories(db).map((c) => [c.name, c.code, c.prefix])).toEqual([
+      ["Balon", 1, "0100"],
+      ["Diğer", 2, "0200"],
+    ]);
+    const taki = repo.createCategory(db, { name: "Takı", helium_pricing: false });
+    expect([taki.code, taki.prefix, taki.parent_id]).toEqual([3, "0300", null]);
+  });
+
+  test("the example: Takı 1 (Küpe 1, Kolye 2), Çanta 2; 2 + 2 digits, 12 in total", () => {
+    const db = fresh();
+    // Free the numbers 1 and 2 of the seeded categories.
+    for (const [name, code] of [["Balon", 5], ["Diğer", 6]] as const) {
+      const c = repo.listCategories(db).find((x) => x.name === name)!;
+      repo.updateCategory(db, c.id, { name, helium_pricing: c.helium_pricing === 1, code });
+    }
+    const taki = repo.createCategory(db, { name: "Takı", helium_pricing: false, code: 1 });
+    const kupe = repo.createCategory(db, { name: "Küpe", helium_pricing: false, parent_id: taki.id });
+    const kolye = repo.createCategory(db, { name: "Kolye", helium_pricing: false, parent_id: taki.id });
+    const canta = repo.createCategory(db, { name: "Çanta", helium_pricing: false });
+    expect([taki.prefix, kupe.prefix, kolye.prefix, canta.prefix]).toEqual(["0100", "0101", "0102", "0200"]);
+    expect(kupe.full_name).toBe("Takı / Küpe");
+    // The list: each main category followed by its sub categories, in Turkish order.
+    expect(repo.listCategories(db).map((c) => c.full_name)).toEqual(["Balon", "Çanta", "Diğer", "Takı", "Takı / Kolye", "Takı / Küpe"]);
+
+    // Standard mode is the default and does not use the category.
+    expect(repo.nextBarcode(db, kupe.id)).toBe("2000000000015");
+    byCategory(db);
+    expect(() => repo.nextBarcode(db)).toThrow("kategorisini seçin");
+    const add = (name: string, categoryId: number) =>
+      repo.createProduct(db, { barcode: repo.nextBarcode(db, categoryId), name, price_kurus: 100, category_id: categoryId }).barcode;
+    expect(add("Altın küpe", kupe.id)).toBe("010100000001");
+    expect(add("Gümüş küpe", kupe.id)).toBe("010100000002");
+    expect(add("Gümüş kolye", kolye.id)).toBe("010200000001");
+    expect(add("Dior çanta", canta.id)).toBe("020000000001");
+
+    // 1 + 1 digits: the short form. A changed layout never repeats a saved code.
+    repo.saveSettings(db, { category_main_digits: 1, category_sub_digits: 1 });
+    expect(add("Bakır küpe", kupe.id)).toBe("110000000001");
+    expect(() => repo.saveSettings(db, { category_barcode_length: 13 })).toThrow("Barkod uzunluğu");
+  });
+
+  test("more than 9 categories: 2 digits give up to 99, 3 digits up to 999", () => {
+    const db = fresh();
+    for (let i = 3; i <= 99; i++) repo.createCategory(db, { name: `K${i}`, helium_pricing: false });
+    expect(repo.listCategories(db).find((c) => c.name === "K99")!.prefix).toBe("9900");
+    // All 99 numbers are used: the next one gets no number (no barcode until the user gives one).
+    expect(repo.createCategory(db, { name: "K100", helium_pricing: false }).code).toBeNull();
+    expect(() => repo.createCategory(db, { name: "X", helium_pricing: false, code: 100 })).toThrow("1 ile 99");
+    repo.saveSettings(db, { category_main_digits: 3 });
+    const k100 = repo.listCategories(db).find((c) => c.name === "K100")!;
+    expect(repo.updateCategory(db, k100.id, { name: "K100", helium_pricing: false, code: 100 }).prefix).toBe("10000");
+    // 2 digits cannot hold number 100 any more.
+    expect(() => repo.saveSettings(db, { category_main_digits: 2 })).toThrow("K100");
+  });
+
+  test("numbers are unique among siblings; one level only; a category without a number cannot make a barcode", () => {
+    const db = fresh();
+    const taki = repo.createCategory(db, { name: "Takı", helium_pricing: false, code: 4 });
+    const kupe = repo.createCategory(db, { name: "Küpe", helium_pricing: false, parent_id: taki.id, code: 1 });
+    expect(() => repo.createCategory(db, { name: "Kolye", helium_pricing: false, code: 4 })).toThrow("Takı");
+    expect(() => repo.createCategory(db, { name: "Halka", helium_pricing: false, parent_id: taki.id, code: 1 })).toThrow("Takı / Küpe");
+    expect(() => repo.createCategory(db, { name: "Vida", helium_pricing: false, parent_id: kupe.id })).toThrow("Alt kategorinin altına");
+    expect(() => repo.updateCategory(db, taki.id, { name: "Takı", helium_pricing: false, parent_id: repo.listCategories(db)[0]!.id })).toThrow("alt kategorileri var");
+    const none = repo.createCategory(db, { name: "Numarasız", helium_pricing: false, code: null });
+    byCategory(db);
+    expect(() => repo.nextBarcode(db, none.id)).toThrow("barkod numarası yok");
+    // A main category without a number: its sub category has no prefix either.
+    repo.updateCategory(db, taki.id, { name: "Takı", helium_pricing: false, code: null });
+    expect(repo.listCategories(db).find((c) => c.id === kupe.id)!.prefix).toBeNull();
+    expect(() => repo.nextBarcode(db, kupe.id)).toThrow("ana kategorisinin");
+  });
+
+  test("a category with sub categories cannot be deleted", () => {
+    const db = fresh();
+    const taki = repo.createCategory(db, { name: "Takı", helium_pricing: false });
+    const kupe = repo.createCategory(db, { name: "Küpe", helium_pricing: false, parent_id: taki.id });
+    expect(() => repo.deleteCategory(db, taki.id)).toThrow("alt kategorisi var");
+    repo.deleteCategory(db, kupe.id);
+    repo.deleteCategory(db, taki.id);
+  });
+
+  test("an edit without a number keeps the saved number; a move takes the next free number", () => {
+    const db = fresh();
+    const taki = repo.createCategory(db, { name: "Takı", helium_pricing: false, code: 7 });
+    expect(repo.updateCategory(db, taki.id, { name: "Takılar", helium_pricing: false }).code).toBe(7);
+    const kupe = repo.createCategory(db, { name: "Küpe", helium_pricing: false, code: 8 });
+    const halka = repo.createCategory(db, { name: "Halka", helium_pricing: false, parent_id: taki.id, code: 8 });
+    // Moved under Takı: number 8 is used there (Halka), so Küpe takes the first free number, 1.
+    expect(repo.updateCategory(db, kupe.id, { name: "Küpe", helium_pricing: false, parent_id: taki.id }).prefix).toBe("0701");
+    expect(halka.prefix).toBe("0708");
+  });
+
+  test("a 1.10 database: the old categories get the numbers 1, 2, 3... in the order they were made", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tezgah-mig-"));
+    const file = path.join(dir, "old.db");
+    const old = new Database(file);
+    old.exec(`
+      CREATE TABLE categories (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, helium_pricing INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO categories (name, helium_pricing) VALUES ('Balon', 1), ('Diğer', 0), ('Aksesuar', 0);
+    `);
+    old.close();
+    const db = repo.openDatabase(file);
+    expect(repo.listCategories(db).map((c) => [c.name, c.prefix, c.parent_id])).toEqual([
+      ["Aksesuar", "0300", null],
+      ["Balon", "0100", null],
+      ["Diğer", "0200", null],
+    ]);
+    db.close();
+  });
+});
+
 describe("migration to 1.5", () => {
   test("a 1.4 database gets the new columns and the two categories", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tezgah-mig-"));

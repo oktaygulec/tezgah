@@ -1,12 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
+  categoryFormatError,
+  categoryPrefix,
   detectBarcodeFormat,
   ean13Warning,
   gs1CheckDigit,
   isValidEan13,
   isValidEan8,
   isValidUpcA,
+  makeCategoryBarcode,
   makeInStoreEan13,
+  nextCategoryBarcode,
   nextInStoreEan13,
 } from "../src/shared/barcode";
 
@@ -82,5 +86,47 @@ describe("barcode type detection", () => {
     ["12345", "CODE128"],
   ])("%s -> %s", (code, format) => {
     expect(detectBarcodeFormat(code)).toBe(format as never);
+  });
+});
+
+describe("category based barcodes", () => {
+  const f22 = { main_digits: 2, sub_digits: 2, length: 12 };
+  const f11 = { main_digits: 1, sub_digits: 1, length: 12 };
+
+  test("prefix: main number, then sub number or zeros, each with its own width", () => {
+    expect(categoryPrefix(f22, 1, 1)).toBe("0101");
+    expect(categoryPrefix(f22, 2)).toBe("0200");
+    expect(categoryPrefix(f22, 99, 99)).toBe("9999");
+    expect(categoryPrefix(f11, 1, 2)).toBe("12");
+    expect(categoryPrefix({ main_digits: 3, sub_digits: 2, length: 12 }, 150, 7)).toBe("15007");
+    expect(() => categoryPrefix(f22, 0)).toThrow();
+    expect(() => categoryPrefix(f22, 100)).toThrow();
+    expect(() => categoryPrefix(f11, 1, 10)).toThrow();
+  });
+
+  test("the example with 2 + 2 digits and 12 in total", () => {
+    const next = (main: number, sub: number | null, used: string[] = []) => nextCategoryBarcode(categoryPrefix(f22, main, sub), 12, used);
+    expect(next(1, 1)).toBe("010100000001"); // altın küpe
+    expect(next(1, 1, ["010100000001"])).toBe("010100000002"); // gümüş küpe
+    expect(next(1, 2, ["010100000001", "010100000002"])).toBe("010200000001"); // gümüş kolye
+    expect(next(2, null)).toBe("020000000001"); // dior çanta
+  });
+
+  test("1 + 1 digits give the short form", () => {
+    expect(nextCategoryBarcode(categoryPrefix(f11, 1, 1), 12, [])).toBe("110000000001");
+    expect(nextCategoryBarcode(categoryPrefix(f11, 2), 12, [])).toBe("200000000001");
+  });
+
+  test("continues after the highest code and ignores other lengths and prefixes", () => {
+    expect(nextCategoryBarcode("10", 8, ["10000007", "10000003", "100000099", "1000001", "2000000000015"])).toBe("10000008");
+    expect(() => nextCategoryBarcode("0101", 6, ["010199"])).toThrow("tükendi");
+  });
+
+  test("format check: widths 1-3, length up to 12 with at least 2 product digits", () => {
+    expect(categoryFormatError(f22)).toBeNull();
+    expect(categoryFormatError({ main_digits: 3, sub_digits: 3, length: 8 })).toBeNull();
+    expect(categoryFormatError({ main_digits: 3, sub_digits: 3, length: 7 })).toContain("8 ile 12");
+    expect(categoryFormatError({ main_digits: 2, sub_digits: 2, length: 13 })).toContain("12");
+    expect(categoryFormatError({ main_digits: 4, sub_digits: 2, length: 12 })).toContain("hane");
   });
 });

@@ -117,7 +117,7 @@ export function createProductsScreen(): Screen {
           ),
           h("td", { class: "col-thumb" }, thumbnail(p)),
           h("td", { class: "mono" }, p.barcode),
-          h("td", {}, p.name, categoryOf(p.category_id) && h("div", { class: "muted small" }, categoryOf(p.category_id)!.name)),
+          h("td", {}, p.name, categoryOf(p.category_id) && h("div", { class: "muted small" }, categoryOf(p.category_id)!.full_name)),
           h("td", { class: "num muted" }, p.cost_kurus === null ? "–" : formatMoney(p.cost_kurus)),
           h(
             "td",

@@ -204,7 +204,10 @@ export function apiRoutes(db: Database, hooks: AppHooks) {
       GET: safe(() => download(productsToCsv(repo.listProducts(db)), "text/csv; charset=utf-8", "urunler.csv")),
     },
     "/api/barcode/next": {
-      GET: safe(() => json({ barcode: repo.nextBarcode(db) })),
+      GET: safe((req) => {
+        const raw = new URL(req.url).searchParams.get("category_id");
+        return json({ barcode: repo.nextBarcode(db, raw ? idParam(raw) : null) });
+      }),
     },
     "/api/orders": {
       GET: safe((req) => {
