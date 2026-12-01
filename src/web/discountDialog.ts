@@ -81,7 +81,6 @@ export function openDiscountDialog(o: DiscountDialogOptions): Promise<{ discount
         b.setAttribute("aria-pressed", String(on));
       }
       unit.textContent = kind === "percent" ? "%" : "₺";
-      valueInput.placeholder = kind === "percent" ? "Örnek: 10" : "Örnek: 5,00";
       const parsed = parseDiscountValue(kind, valueInput.value);
       let message: string | null = typeof parsed === "string" ? parsed : null;
       let discount: Discount | null = null;

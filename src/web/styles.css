@@ -355,6 +355,23 @@ button.fav-tile:hover { border-color: var(--primary); background: #eff6ff; }
 .line-discount { color: var(--warning); font-weight: 700; }
 .sale-left { display: flex; gap: 10px; flex: none; }
 .sale-sum { display: flex; align-items: center; gap: 20px; min-width: 0; }
+/* Satış footer. The TOPLAM amount must always be fully visible: it never wraps or shrinks below
+   its text. With flex-wrap, an item that does not fit goes to the next row (it is never cut off). */
+.screen-sale .sale-footer { flex-wrap: wrap; row-gap: 8px; }
+.screen-sale .sale-total { flex: none; white-space: nowrap; }
+.screen-sale .sale-total strong { font-size: clamp(36px, 6.5vw, 52px); }
+/* Below 1700px: two rows. Row 1 is the sums (total at the right), row 2 the buttons.
+   One row needs about 1600px with all discounts and a 5-digit total.
+   At very small widths the payment buttons go to a third row. */
+@media (width < 1700px) {
+  .screen-sale .sale-footer { padding: 8px 14px; }
+  .screen-sale .sale-sum { order: -1; flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-end; gap: 4px 28px; }
+  .screen-sale .pay-buttons { margin-left: auto; }
+}
+@media (width < 960px) {
+  .screen-sale .sale-footer .btn-xl { padding: 12px 16px; }
+  .screen-sale .btn-pay { min-width: 140px; }
+}
 .sale-breakdown { display: flex; flex-direction: column; gap: 1px; font-size: 16px; color: var(--muted); }
 .sale-breakdown-row { display: flex; justify-content: space-between; gap: 14px; white-space: nowrap; }
 .sale-breakdown-row span:last-child { font-weight: 700; color: var(--text); }
