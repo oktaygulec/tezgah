@@ -2,10 +2,14 @@
 
 import { describeDiscount, discountError, discountKurus, parseDiscountValue, percentText, type Discount, type DiscountKind } from "../shared/discount";
 import { formatMoney, formatMoneyPlain } from "../shared/money";
-import { h, openDialog } from "./ui";
+import { createScanBurstDetector } from "../shared/scanBurst";
+import { errorSound, h, openDialog } from "./ui";
 
 /** Percent buttons that apply at once. */
 const QUICK_PERCENTS = [5, 10, 15, 20, 25, 50];
+
+const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock"]);
+const SCAN_WARNING = "Barkod okundu, indirim uygulanmadı. İndirim penceresi açıkken barkod okutmayın.";
 
 export interface DiscountDialogOptions {
   /** "Satır indirimi" or "Sepet indirimi". */
@@ -97,6 +101,28 @@ export function openDiscountDialog(o: DiscountDialogOptions): Promise<{ discount
       return discount;
     }
     valueInput.addEventListener("input", update);
+
+    // A barcode scanned into the box (fast keys, then Enter) must not become a discount:
+    // put the old text back, keep the dialog open and warn.
+    const scanDetector = createScanBurstDetector();
+    valueInput.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Enter") {
+        const before = scanDetector.enter(e.timeStamp);
+        if (before === null) return; // a person typed it: the form applies it as before
+        e.preventDefault(); // no form submit
+        valueInput.value = before;
+        update();
+        error.textContent = SCAN_WARNING;
+        valueInput.classList.add("invalid");
+        errorSound();
+        valueInput.focus();
+        return;
+      }
+      if (MODIFIER_KEYS.has(e.key)) return; // a scanner presses Shift for letters: not part of the timing
+      if (e.key.length === 1 && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) scanDetector.char(e.timeStamp, valueInput.value);
+      else scanDetector.reset();
+    });
 
     const form = h(
       "form",
