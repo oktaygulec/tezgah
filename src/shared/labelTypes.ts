@@ -1,14 +1,18 @@
 // Label types (etiket tipleri): the size, layout and content options of one kind of label roll.
 // The printer settings (printer, language, darkness, speed, offsets, rotation) are in Settings.
 
-export type LabelLayout = "standart" | "katlanir";
+export type LabelLayout = "standart" | "katlanir" | "katlanir_barkod";
 
-export const LABEL_LAYOUTS: LabelLayout[] = ["standart", "katlanir"];
+export const LABEL_LAYOUTS: LabelLayout[] = ["standart", "katlanir", "katlanir_barkod"];
 
 export const LAYOUT_NAMES: Record<LabelLayout, string> = {
   standart: "Standart (ad, fiyat, barkod)",
-  katlanir: "Katlanır (iki yarım, takı etiketi)",
+  katlanir: "Katlanır (iki yarım aynı, takı etiketi)",
+  katlanir_barkod: "Katlanır (bir yarım barkod, bir yarım fiyat)",
 };
+
+/** Folded layouts: the printable part is two halves, folded around the item. */
+export const isFolded = (layout: LabelLayout) => layout === "katlanir" || layout === "katlanir_barkod";
 
 export interface LabelTypeInput {
   name: string;
@@ -29,11 +33,11 @@ export interface LabelTypeInput {
   margin_mm: number;
   show_name: boolean;
   show_price: boolean;
-  /** Standard layout only. */
+  /** Standard layout only. (The barcode half of a folded label uses all the height it has.) */
   barcode_height_mm: number;
   name_font_pt: number;
   price_font_pt: number;
-  /** Standard layout only. */
+  /** Standard layout and the barcode half of a folded label. */
   digits_font_pt: number;
 }
 
@@ -129,7 +133,7 @@ export function labelTypeErrors(t: LabelTypeInput): LabelTypeErrors {
     errors.paper_width_mm = `${LABEL_TYPE_LABELS.paper_width_mm}: etiket genişliği ile soldan uzaklığın toplamından (${round1(t.print_x_mm + t.width_mm)} mm) küçük olamaz.`;
   }
   if (!errors.margin_mm && !errors.width_mm && !errors.height_mm) {
-    const partWidth = t.layout === "katlanir" ? t.width_mm / 2 : t.width_mm;
+    const partWidth = isFolded(t.layout) ? t.width_mm / 2 : t.width_mm;
     if (t.margin_mm * 2 >= Math.min(partWidth, t.height_mm)) errors.margin_mm = `${LABEL_TYPE_LABELS.margin_mm}: etiket için çok büyük.`;
   }
   if (t.layout === "standart" && !errors.barcode_height_mm && !errors.margin_mm && !errors.height_mm) {
@@ -137,7 +141,7 @@ export function labelTypeErrors(t: LabelTypeInput): LabelTypeErrors {
       errors.barcode_height_mm = `${LABEL_TYPE_LABELS.barcode_height_mm}: etiketin iç yüksekliğinden küçük olmalı.`;
     }
   }
-  if (t.layout === "katlanir" && t.show_name === false && t.show_price === false) {
+  if (isFolded(t.layout) && t.show_name === false && t.show_price === false) {
     errors.show_price = "Katlanır etikette ürün adı veya fiyattan en az biri gösterilmeli.";
   }
   return errors;

@@ -3,12 +3,13 @@
 //
 // The image is as wide as the roll (label type paper_width_mm). The printable part starts at print_x_mm;
 // for a normal label both are the same, so the image is the label itself.
-// Layouts: "standart" (name, price, barcode) and "katlanir" (two halves with the same content, for jewelry
-// labels that are folded around the item, so each half shows on one side).
+// Layouts: "standart" (name, price, barcode), "katlanir" (two halves with the same content, for jewelry
+// labels that are folded around the item, so each half shows on one side) and "katlanir_barkod"
+// (folded, the barcode on one half and the price on the other).
 
 import JsBarcode from "jsbarcode";
 import { detectBarcodeFormat, type BarcodeFormat } from "../shared/barcode";
-import type { LabelTypeInput } from "../shared/labelTypes";
+import { isFolded, type LabelTypeInput } from "../shared/labelTypes";
 import { formatMoney } from "../shared/money";
 import { DOTS_PER_MM, packMonochrome } from "../shared/tspl";
 import type { PrintLabelInput, Settings } from "../shared/types";
@@ -189,8 +190,10 @@ function drawStandard(ctx: CanvasRenderingContext2D, product: LabelProduct, t: L
 }
 
 /**
- * Folded layout: the printable part is two halves side by side. Each half gets the same content:
- * an optional small product name (one line) and the price, large and bold, centred in the half.
+ * Folded layouts: the printable part is two halves side by side, folded around the item.
+ * "katlanir": each half gets the same text (an optional small product name and the price).
+ * "katlanir_barkod": the left half gets the barcode, the right half gets the text.
+ * The text is centred in its half, the price large and bold.
  */
 function drawFolded(ctx: CanvasRenderingContext2D, product: LabelProduct, t: LabelTypeInput, area: Area, warnings: string[], prepare: () => void) {
   const { left, width, height, margin } = area;
@@ -200,6 +203,7 @@ function drawFolded(ctx: CanvasRenderingContext2D, product: LabelProduct, t: Lab
   const minPx = MIN_FONT_PT * DOTS_PER_PT;
   const price = shortPrice(product.price_kurus);
   const lineGap = 2;
+  const parts: ("text" | "barcode")[] = t.layout === "katlanir_barkod" ? ["barcode", "text"] : ["text", "text"];
 
   prepare();
   let namePx = t.name_font_pt * DOTS_PER_PT;
@@ -238,8 +242,13 @@ function drawFolded(ctx: CanvasRenderingContext2D, product: LabelProduct, t: Lab
 
   const p = priceHeight(pricePx);
   const total = nameLine() + (t.show_price ? p.height : 0);
-  for (const part of [0, 1]) {
-    const centerX = left + part * half + half / 2;
+  parts.forEach((kind, part) => {
+    const partLeft = left + part * half;
+    if (kind === "barcode") {
+      drawBarcodeHalf(ctx, product.barcode, t, { left: Math.round(partLeft), width: Math.round(half), height, margin }, warnings);
+      return;
+    }
+    const centerX = partLeft + half / 2;
     let y = margin + Math.max(0, (innerH - total) / 2);
     if (t.show_name) {
       ctx.font = `bold ${namePx}px ${FONT}`;
@@ -253,7 +262,59 @@ function drawFolded(ctx: CanvasRenderingContext2D, product: LabelProduct, t: Lab
       ctx.textBaseline = "alphabetic";
       ctx.fillText(price, centerX, y + p.ascent, innerW);
     }
+  });
+}
+
+/** Shortest bars that a scanner can still read, in mm. */
+const MIN_HALF_BARS_MM = 3;
+
+/**
+ * The barcode half of a folded label: the bars and, under them, the digits in one line.
+ * The bars use all the height that the digits leave. The white space at the two sides is the quiet zone.
+ */
+function drawBarcodeHalf(ctx: CanvasRenderingContext2D, code: string, t: LabelTypeInput, area: Area, warnings: string[]) {
+  const { left, width, height, margin } = area;
+  const innerW = width - 2 * margin;
+  const innerH = height - 2 * margin;
+  const format = detectBarcodeFormat(code);
+  const modules = drawBars(code, format, 1, 10).width;
+  const fit = Math.floor(innerW / modules);
+  const module = Math.min(MAX_MODULE, Math.max(1, fit));
+  if (fit < 1) {
+    warnings.push(`Barkod yarım etikete sığmıyor: ${(modules / DOTS_PER_MM).toFixed(1)} mm genişlik gerekiyor, ${(innerW / DOTS_PER_MM).toFixed(1)} mm var.`);
+  } else if (fit < MIN_MODULE) {
+    warnings.push("Barkod çizgileri çok ince (0,125 mm). Deneme etiketi yazdırıp okuyucu ile okutun.");
   }
+
+  // Digits: the font from the label type, made smaller when the code is wider than the half.
+  let digitsPx = t.digits_font_pt * DOTS_PER_PT;
+  ctx.font = `${digitsPx}px ${FONT}`;
+  const textWidth = ctx.measureText(code).width;
+  if (textWidth > innerW) digitsPx *= innerW / textWidth;
+  ctx.font = `${digitsPx}px ${FONT}`;
+  ctx.textBaseline = "alphabetic";
+  const m = ctx.measureText(code);
+  const digitsH = Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent);
+  const gap = 3; // dots between the bars and the digits
+
+  const barsH = innerH - digitsH - gap;
+  if (barsH < MIN_HALF_BARS_MM * DOTS_PER_MM) {
+    warnings.push("Barkod çizgileri çok kısa. Barkod rakamlarının yazı boyunu küçültün.");
+  }
+  const bars = drawBars(code, format, module, Math.max(1, barsH));
+  ctx.drawImage(bars, left + Math.round((width - bars.width) / 2), margin);
+  ctx.fillText(code, left + width / 2, margin + Math.max(1, barsH) + gap + m.actualBoundingBoxAscent, innerW);
+}
+
+/** Only the bars, with no quiet zone and no digits. "flat": the EAN guard bars are not longer than the others. */
+function drawBars(code: string, format: BarcodeFormat, module: number, heightDots: number) {
+  const canvas = document.createElement("canvas");
+  try {
+    JsBarcode(canvas, code, { format, width: module, height: heightDots, margin: 0, displayValue: false, flat: true, background: "#ffffff" });
+  } catch (e) {
+    throw new Error(`Barkod çizilemedi (${code}): ${(e as Error).message ?? e}`);
+  }
+  return canvas;
 }
 
 export function renderLabel(product: LabelProduct, t: LabelTypeInput, printer: LabelPrinterSettings): RenderedLabel {
@@ -279,7 +340,7 @@ export function renderLabel(product: LabelProduct, t: LabelTypeInput, printer: L
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
   };
-  if (t.layout === "katlanir") drawFolded(ctx, product, t, area, warnings, prepare);
+  if (isFolded(t.layout)) drawFolded(ctx, product, t, area, warnings, prepare);
   else drawStandard(ctx, product, t, area, warnings, prepare);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 

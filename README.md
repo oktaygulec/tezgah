@@ -92,7 +92,7 @@ HTML import in `src/server/main.ts`. The UI uses system fonts, so there are no f
 
 Label types (1.10, `src/shared/labelTypes.ts`, table `label_types`): each type has a name, a layout
 (`standart`: name, price, barcode; `katlanir`: two halves with the same content, for folded jewelry
-labels), the printable size, the roll width (`paper_width_mm`, with an unprintable tail if any), the X
+labels; `katlanir_barkod`: folded, barcode on the left half and name/price on the right half), the printable size, the roll width (`paper_width_mm`, with an unprintable tail if any), the X
 position of the printable part on the roll (`print_x_mm`), the gap, the margin and the content and font
 options. The fields other than the name are a JSON object in `label_types.data`; fields added later get
 their default on read. The first start of 1.10 copies the old single label settings (`label_width_mm`,

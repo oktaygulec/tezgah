@@ -43,8 +43,12 @@ const TYPE_FIELDS: [LabelTypeNumberKey, number][] = [
   ["price_font_pt", 1],
   ["digits_font_pt", 0.5],
 ];
-/** Fields that the folded layout does not use. */
-const STANDARD_ONLY: LabelTypeNumberKey[] = ["barcode_height_mm", "digits_font_pt"];
+/** Fields that each layout does not use. */
+const HIDDEN_FIELDS: Record<LabelLayout, LabelTypeNumberKey[]> = {
+  standart: [],
+  katlanir: ["barcode_height_mm", "digits_font_pt"],
+  katlanir_barkod: ["barcode_height_mm"],
+};
 const PRINTER_FIELDS: [NumericSettingKey, number][] = [
   ["print_density", 1],
   ["print_speed", 1],
@@ -194,8 +198,8 @@ export function createSettingsScreen(): Screen {
   }
 
   function showLayoutFields() {
-    const folded = layoutSelect.value === "katlanir";
-    for (const key of STANDARD_ONLY) typeFieldEls.get(key)!.hidden = folded;
+    const hidden = HIDDEN_FIELDS[layoutSelect.value as LabelLayout] ?? [];
+    for (const [key, el] of typeFieldEls) el.hidden = hidden.includes(key);
   }
 
   function readForm(): Settings {

@@ -1,6 +1,6 @@
 // Etiket: choose the label type, products and copy counts, preview one label, print.
 
-import { sizeText, type LabelType, type LabelTypeInput } from "../../shared/labelTypes";
+import { isFolded, sizeText, type LabelType, type LabelTypeInput } from "../../shared/labelTypes";
 import { formatMoney } from "../../shared/money";
 import type { Product, Settings } from "../../shared/types";
 import { api } from "../api";
@@ -36,7 +36,7 @@ export function labelPreview(product: LabelProduct, type: LabelTypeInput, settin
     if (type.print_x_mm > 0) mark("label-tail", 0, type.print_x_mm);
     const tail = type.paper_width_mm - type.print_x_mm - type.width_mm;
     if (tail > 0) mark("label-tail", type.print_x_mm + type.width_mm, tail);
-    if (type.layout === "katlanir") mark("label-fold", type.print_x_mm + type.width_mm / 2, 0);
+    if (isFolded(type.layout)) mark("label-fold", type.print_x_mm + type.width_mm / 2, 0);
     return h(
       "div",
       { class: "preview" },
