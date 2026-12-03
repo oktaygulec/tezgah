@@ -118,6 +118,9 @@ export function createReportsScreen(): Screen {
       card("Satılan adet", String(t.pieces), changeBadge(t.pieces, p.pieces)),
       card("Ortalama sepet", t.orders ? formatMoney(Math.round(t.revenue_kurus / t.orders)) : "–"),
       card("İptal edilen", String(t.cancelled_orders), t.cancelled_orders > 0 && h("span", { class: "muted" }, formatMoney(t.cancelled_kurus))),
+      // Tips are not in the revenue (Ciro). Shown only when the period or the previous one has tips.
+      (t.tip_kurus > 0 || p.tip_kurus > 0) &&
+        card("Bahşiş", formatMoney(t.tip_kurus), h("span", { class: "muted small" }, `Ciroya dahil değil. Önceki dönem: ${formatMoney(p.tip_kurus)}`)),
     );
     const unknownNote =
       t.unknown_cost_revenue_kurus > 0 &&

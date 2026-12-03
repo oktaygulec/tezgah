@@ -73,6 +73,7 @@ describe("sales report", () => {
       pieces: 4,
       cancelled_orders: 1,
       cancelled_kurus: 5000,
+      tip_kurus: 0,
     });
     expect(r.previous_totals.revenue_kurus).toBe(4000);
     expect(r.products.map((p) => [p.name, p.pieces, p.profit_kurus, p.unknown_cost])).toEqual([
@@ -181,6 +182,7 @@ describe("sales report", () => {
       pieces: 4,
       cancelled_orders: 1,
       cancelled_kurus: 1000,
+      tip_kurus: 0,
     });
     expect(card.totals).toMatchObject({ revenue_kurus: 2500, profit_kurus: 800, orders: 1, pieces: 3, cancelled_orders: 1, cancelled_kurus: 5000 });
     expect(all.totals).toMatchObject({ cancelled_orders: 2, cancelled_kurus: 6000 });

@@ -99,6 +99,27 @@ Kurallar:
 - Balonun **Helyumlu** kutusunu değiştirince satır indirimi kalır. İki satır birleşirse toplam indirim tutarı korunur. İki satırda aynı yüzde varsa yüzde kalır. Başka her durumda iki indirimin tutarı toplanır ve tutar indirimi olur.
 - Sepet boşalınca veya sipariş kaydedilince sepet indirimi silinir.
 
+### Bahşiş
+
+Bahşiş, indirimlerden sonraki toplamın üstüne eklenir. Bahşiş ciroya dahil değildir.
+
+1. Alttaki **Bahşiş** düğmesine basın. Düğme **Sepet indirimi** düğmesinin yanındadır.
+2. Bir yöntem seçin:
+   - **Toplamı değiştir:** müşteriden alınacak yeni toplamı yazın. Örnek: toplam ₺95 ise `100` yazın. Bahşiş ₺5 olur.
+   - **Tutar ekle:** bahşişi yazın. Örnek: `5`.
+3. **Tahsil edilecek** tutarı kontrol edin. **Enter**'a veya **Uygula** düğmesine basın.
+
+Hızlı düğmeler bahşişi hemen uygular. **Toplamı değiştir** yönteminde düğmeler toplamı yukarı yuvarlar (₺5, ₺10, ₺50, ₺100). **Tutar ekle** yönteminde düğmeler sabit bahşiş ekler.
+
+Bahşiş varsa ekranın altında **Sipariş toplamı** ve **Bahşiş** görünür. **TOPLAM** müşteriden alınacak tutarı gösterir.
+
+Kurallar:
+
+- **Toplamı değiştir** yönteminde sepet değişirse bahşiş yeniden hesaplanır. Yeni toplam aynı kalır.
+- Sipariş toplamı yeni toplamdan büyük olursa düğme kırmızı olur. Program siparişi kaydetmez. Bahşişi düzeltin veya kaldırın.
+- Bahşişi kaldırmak için **Bahşiş** düğmesine basın. Sonra **Bahşişi kaldır** düğmesine basın.
+- Sepet boşalınca veya sipariş kaydedilince bahşiş silinir.
+
 Ürün kayıtlı değilse kısa bir uyarı sesi çıkar. Ekranda "Ürün bulunamadı" yazar. **Ürün Ekle** ile ürünü hemen kaydedebilirsiniz.
 
 Sayfa yenilenirse yarım kalan sipariş kaybolmaz.
@@ -313,6 +334,7 @@ Rapor şunları gösterir:
 
 - **Ciro, brüt kâr, kâr marjı, alış maliyeti, sipariş sayısı, satılan adet, ortalama sepet, iptal edilen siparişler.** Her değerin altında önceki döneme göre değişim yazar.
 - **Verilen indirim:** dönemdeki satır ve sepet indirimlerinin toplamı. Ciro indirimden sonraki, müşterinin ödediği tutardır. Sepet indirimi kâr ve ürün cirosu için satırlara, satır tutarlarına göre paylaştırılır.
+- **Bahşiş:** dönemdeki iptal edilmeyen siparişlerin bahşiş toplamı. Bahşiş ciroya ve kâra dahil değildir. Bu kart sadece bahşiş varsa görünür.
 - **Ödeme Türü:** nakit ve kredi kartı satışlarının sipariş sayısı, cirosu ve kârı. **Ciro payı** sütunu cironun yüzde kaçının bu ödeme türüyle geldiğini gösterir. Her değerin altında önceki döneme göre değişim yazar. Eski sürümde alınan siparişlerin ödeme türü yoktur. Bu siparişler **Belirtilmemiş** satırında görünür.
 - **Dağılım:** günlük raporda saatler, haftalık ve aylık raporda günler, yıllık raporda aylar.
 - **En çok satan ürünler:** adede, ciroya veya kâra göre sıralanır. Ayın en çok satan ürünü için **Ay** seçin.
@@ -346,6 +368,8 @@ Balon etiketinde fiyatın altında küçük bir satır daha vardır: **Helyumlu*
 **Ödeme** sütunu siparişin ödeme türünü gösterir: **Nakit** veya **Kredi Kartı**. Eski sürümde alınan siparişlerde **Belirtilmemiş** yazar.
 
 **Toplam** sütunu müşterinin ödediği tutarı gösterir. İndirimli siparişte altında **İndirim** tutarı yazar. Siparişe tıklayınca satır indirimleri, sepet indirimi ve ara toplam görünür. Eski sürümde alınan siparişlerde indirim yoktur.
+
+Bahşişli siparişte **Toplam** altında **Bahşiş** tutarı yazar. **Toplam** bahşişi içermez. Siparişe tıklayınca **Bahşiş** ve **Tahsil edilen** tutar görünür. Üstteki satırda günün bahşiş toplamı da yazar.
 
 Sadece bir ödeme türünü görmek için **Ödeme** kutusundan **Nakit** veya **Kredi Kartı** seçin. **Tümü** bütün siparişleri gösterir. Üstteki toplam, listedeki siparişlerin toplamıdır.
 

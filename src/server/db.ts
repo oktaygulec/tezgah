@@ -4,6 +4,7 @@ import { parseProductCsv } from "../shared/csv";
 import { discountShapeError, normalizeDiscount, type Discount } from "../shared/discount";
 import { lineTotal, MAX_QUANTITY, priceOrder } from "../shared/order";
 import { MAX_STOCK_QUANTITY, type StockReason } from "../shared/stock";
+import { tipKurusError } from "../shared/tip";
 import { istanbulDayRange } from "../shared/time";
 import {
   DEFAULT_LABEL_TYPE,
@@ -79,7 +80,8 @@ CREATE TABLE IF NOT EXISTS orders (
   cancelled_at TEXT,
   cart_discount_kind TEXT CHECK (cart_discount_kind IN ('percent', 'amount')),
   cart_discount_value INTEGER CHECK (cart_discount_value >= 0),
-  cart_discount_kurus INTEGER CHECK (cart_discount_kurus >= 0)
+  cart_discount_kurus INTEGER CHECK (cart_discount_kurus >= 0),
+  tip_kurus INTEGER CHECK (tip_kurus >= 0)
 );
 CREATE INDEX IF NOT EXISTS orders_created_at ON orders(created_at);
 CREATE TABLE IF NOT EXISTS order_lines (
@@ -234,6 +236,8 @@ function migrate(db: Database) {
     const setCode = db.query("UPDATE categories SET code = ? WHERE id = ?");
     ids.forEach((row, i) => setCode.run(i + 1, row.id));
   }
+  // 1.13.0: bahşiş (tip), added on top of total_kurus. NULL = no tip (and for older orders).
+  if (!has("orders", "tip_kurus")) db.run("ALTER TABLE orders ADD COLUMN tip_kurus INTEGER CHECK (tip_kurus >= 0)");
 }
 
 const now = () => new Date().toISOString();
@@ -648,7 +652,7 @@ function readDiscount(input: unknown, where: string): Discount | null {
 /**
  * Saves a new order. The server prices every line from the database and computes the line discounts,
  * the cart discount and the total itself from the discount kind and value. Totals sent by the client
- * are ignored. A price that changed after scanning is a 409; a discount that is too large is a 400.
+ * are ignored. The tip (bahşiş) is the only amount taken from the client: it is stored apart from the total. A price that changed after scanning is a 409; a discount that is too large is a 400.
  */
 export function createOrder(db: Database, input: unknown): OrderWithLines {
   const lines = (input as { lines?: unknown })?.lines;
@@ -656,6 +660,11 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
   const payment = (input as { payment_type?: unknown }).payment_type;
   if (!isPaymentType(payment)) throw new HttpError(400, "Ödeme türü seçilmedi.");
   const cartDiscount = readDiscount((input as { cart_discount?: unknown }).cart_discount, "Sepet indirimi");
+  const rawTip = (input as { tip_kurus?: unknown }).tip_kurus ?? null;
+  const tipProblem = rawTip === null ? null : tipKurusError(rawTip);
+  if (tipProblem) throw new HttpError(400, tipProblem);
+  // 0 = no tip, stored as NULL like the other optional amounts.
+  const tip = rawTip === null || rawTip === 0 ? null : (rawTip as number);
 
   return db.transaction(() => {
     const priced: (Omit<OrderLine, "id" | "order_id" | "discount_kind" | "discount_value" | "discount_kurus"> & { discount: Discount | null })[] = [];
@@ -702,10 +711,12 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
     db.query("INSERT INTO counters (name, value) VALUES ('order_no', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value").run(next);
     const order = db
       .query(
-        `INSERT INTO orders (order_no, total_kurus, created_at, payment_type, cart_discount_kind, cart_discount_value, cart_discount_kurus)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO orders (order_no, total_kurus, created_at, payment_type, cart_discount_kind, cart_discount_value, cart_discount_kurus, tip_kurus)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
-      .get(next, total, now(), payment, cartDiscount?.kind ?? null, cartDiscount?.value ?? null, cartDiscount ? totals.cart_discount_kurus : null) as { id: number };
+      .get(next, total, now(), payment, cartDiscount?.kind ?? null, cartDiscount?.value ?? null, cartDiscount ? totals.cart_discount_kurus : null, tip) as {
+      id: number;
+    };
     const insertLine = db.query(
       `INSERT INTO order_lines (order_id, product_id, barcode, name, unit_price_kurus, unit_cost_kurus, quantity, line_total_kurus, helium,
                                 discount_kind, discount_value, discount_kurus)

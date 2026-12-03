@@ -2,6 +2,7 @@
 // Revenue is the net amount paid. The cart discount of an order is spread over its lines in proportion
 // to their net line totals (spreadKurus: largest remainder, ties to the earlier line), so the profit and
 // the per-product figures of an order add up to exactly what the customer paid.
+// Tips (bahşiş) are not revenue: the totals count them apart (tip_kurus).
 
 import type { Database } from "bun:sqlite";
 import { spreadKurus } from "../shared/discount";
@@ -70,7 +71,7 @@ function salesBetween(db: Database, p: Period): SaleLine[] {
 /** Profit of one line (net of all discounts), or null when the purchase price was not known at sale time. */
 const lineProfit = (l: SaleLine) => (l.unit_cost_kurus === null ? null : l.paid_kurus - l.unit_cost_kurus * l.quantity);
 
-export function totalsOf(lines: SaleLine[]): Omit<ReportTotals, "cancelled_orders" | "cancelled_kurus"> {
+export function totalsOf(lines: SaleLine[]): Omit<ReportTotals, "cancelled_orders" | "cancelled_kurus" | "tip_kurus"> {
   const totals = { revenue_kurus: 0, discount_kurus: 0, cost_kurus: 0, profit_kurus: 0, unknown_cost_revenue_kurus: 0, orders: 0, pieces: 0 };
   const orders = new Set<number>();
   for (const l of lines) {
@@ -119,9 +120,20 @@ function cancelledBetween(db: Database, p: Period, payment: PaymentType | null) 
     .get(istanbulMidnightUtc(p.start), istanbulMidnightUtc(p.end), ...(payment ? [payment] : [])) as { n: number; kurus: number };
 }
 
+/** Sum of the tips (bahşiş) of the orders that were not cancelled. */
+function tipsBetween(db: Database, p: Period, payment: PaymentType | null): number {
+  const row = db
+    .query(
+      `SELECT COALESCE(SUM(tip_kurus), 0) AS kurus FROM orders
+       WHERE cancelled_at IS NULL AND created_at >= ? AND created_at < ?${payment ? " AND payment_type = ?" : ""}`,
+    )
+    .get(istanbulMidnightUtc(p.start), istanbulMidnightUtc(p.end), ...(payment ? [payment] : [])) as { kurus: number };
+  return row.kurus;
+}
+
 function fullTotals(db: Database, p: Period, lines: SaleLine[], payment: PaymentType | null): ReportTotals {
   const cancelled = cancelledBetween(db, p, payment);
-  return { ...totalsOf(lines), cancelled_orders: cancelled.n, cancelled_kurus: cancelled.kurus };
+  return { ...totalsOf(lines), cancelled_orders: cancelled.n, cancelled_kurus: cancelled.kurus, tip_kurus: tipsBetween(db, p, payment) };
 }
 
 /**

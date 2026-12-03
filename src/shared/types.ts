@@ -104,6 +104,8 @@ export interface Order {
   /** Percent: hundredths of a percent (1000 = %10). Amount: kuruş. */
   cart_discount_value: number | null;
   cart_discount_kurus: number | null;
+  /** Bahşiş (tip) in kuruş, on top of total_kurus. Null = no tip (and for orders before 1.13.0). Not revenue. */
+  tip_kurus: number | null;
   /** All discounts of the order in kuruş: line discounts + cart discount (computed; 0 when none). */
   discount_kurus: number;
 }
@@ -150,6 +152,8 @@ export interface NewOrder {
   payment_type: PaymentType;
   /** Cart discount, taken from the subtotal after the line discounts. */
   cart_discount?: Discount | null;
+  /** Bahşiş (tip) in kuruş, added on top of the total. Missing, null or 0 = no tip. */
+  tip_kurus?: number | null;
 }
 
 /** The discount of a saved line or order, or null (also for old rows with NULL columns). */
@@ -345,6 +349,8 @@ export interface ReportTotals {
   pieces: number;
   cancelled_orders: number;
   cancelled_kurus: number;
+  /** Bahşiş (tips) of the orders that were not cancelled. Not in the revenue. */
+  tip_kurus: number;
 }
 
 export interface ReportBucket extends BucketDef {
