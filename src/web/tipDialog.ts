@@ -136,7 +136,7 @@ export function openTipDialog(o: TipDialogOptions): Promise<{ tip: Tip | null } 
         },
       },
       h("h2", {}, "Bahşiş"),
-      h("div", { class: "muted" }, "Bahşiş ciroya dahil değildir. Raporlarda ayrı gösterilir."),
+      h("div", { class: "muted" }, "Bahşiş ciroya dahildir. Raporlarda ayrıca gösterilir."),
       h("div", { class: "discount-base" }, "Sipariş toplamı: ", h("strong", {}, formatMoney(o.total))),
       o.current && h("div", { class: "discount-current" }, "Şu anki bahşiş: ", h("strong", {}, describeTip(o.current))),
       h("div", { class: "segmented discount-kinds" }, ...modeButtons),

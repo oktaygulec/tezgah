@@ -101,7 +101,7 @@ Kurallar:
 
 ### Bahşiş
 
-Bahşiş, indirimlerden sonraki toplamın üstüne eklenir. Bahşiş ciroya dahil değildir.
+Bahşiş, indirimlerden sonraki toplamın üstüne eklenir. Bahşiş ciroya ve kâra dahildir.
 
 1. Alttaki **Bahşiş** düğmesine basın. Düğme **Sepet indirimi** düğmesinin yanındadır.
 2. Bir yöntem seçin:
@@ -334,7 +334,7 @@ Rapor şunları gösterir:
 
 - **Ciro, brüt kâr, kâr marjı, alış maliyeti, sipariş sayısı, satılan adet, ortalama sepet, iptal edilen siparişler.** Her değerin altında önceki döneme göre değişim yazar.
 - **Verilen indirim:** dönemdeki satır ve sepet indirimlerinin toplamı. Ciro indirimden sonraki, müşterinin ödediği tutardır. Sepet indirimi kâr ve ürün cirosu için satırlara, satır tutarlarına göre paylaştırılır.
-- **Bahşiş:** dönemdeki iptal edilmeyen siparişlerin bahşiş toplamı. Bahşiş ciroya ve kâra dahil değildir. Bu kart sadece bahşiş varsa görünür.
+- **Bahşiş:** dönemdeki iptal edilmeyen siparişlerin bahşiş toplamı. Bahşiş ciroya ve kâra dahildir. Bahşişin maliyeti yoktur. Bahşiş ürünlerin cirosuna eklenmez. Bu kart sadece bahşiş varsa görünür.
 - **Ödeme Türü:** nakit ve kredi kartı satışlarının sipariş sayısı, cirosu ve kârı. **Ciro payı** sütunu cironun yüzde kaçının bu ödeme türüyle geldiğini gösterir. Her değerin altında önceki döneme göre değişim yazar. Eski sürümde alınan siparişlerin ödeme türü yoktur. Bu siparişler **Belirtilmemiş** satırında görünür.
 - **Dağılım:** günlük raporda saatler, haftalık ve aylık raporda günler, yıllık raporda aylar.
 - **En çok satan ürünler:** adede, ciroya veya kâra göre sıralanır. Ayın en çok satan ürünü için **Ay** seçin.
@@ -369,7 +369,7 @@ Balon etiketinde fiyatın altında küçük bir satır daha vardır: **Helyumlu*
 
 **Toplam** sütunu müşterinin ödediği tutarı gösterir. İndirimli siparişte altında **İndirim** tutarı yazar. Siparişe tıklayınca satır indirimleri, sepet indirimi ve ara toplam görünür. Eski sürümde alınan siparişlerde indirim yoktur.
 
-Bahşişli siparişte **Toplam** altında **Bahşiş** tutarı yazar. **Toplam** bahşişi içermez. Siparişe tıklayınca **Bahşiş** ve **Tahsil edilen** tutar görünür. Üstteki satırda günün bahşiş toplamı da yazar.
+Bahşişli siparişte **Toplam** sütunu bahşişi içerir. Altında **Bahşiş** tutarı yazar. Siparişe tıklayınca sipariş toplamı, **Bahşiş** ve **Tahsil edilen** tutar görünür. Üstteki toplam da bahşişi içerir.
 
 Sadece bir ödeme türünü görmek için **Ödeme** kutusundan **Nakit** veya **Kredi Kartı** seçin. **Tümü** bütün siparişleri gösterir. Üstteki toplam, listedeki siparişlerin toplamıdır.
 

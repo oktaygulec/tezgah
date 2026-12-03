@@ -2,7 +2,8 @@
 // Revenue is the net amount paid. The cart discount of an order is spread over its lines in proportion
 // to their net line totals (spreadKurus: largest remainder, ties to the earlier line), so the profit and
 // the per-product figures of an order add up to exactly what the customer paid.
-// Tips (bahşiş) are not revenue: the totals count them apart (tip_kurus).
+// Tips (bahşiş) are revenue with no cost: they are added to the revenue and the profit of the totals,
+// the buckets and the payment rows (not to any product). totals.tip_kurus shows how much of it is tips.
 
 import type { Database } from "bun:sqlite";
 import { spreadKurus } from "../shared/discount";
@@ -27,6 +28,14 @@ export interface SaleLine {
   discount_kurus: number;
   /** What the customer paid for this line: line total − discount_kurus. */
   paid_kurus: number;
+}
+
+/** The tip of one order that was not cancelled. */
+export interface TipRow {
+  order_id: number;
+  created_at: string;
+  payment_type: PaymentType | null;
+  tip_kurus: number;
 }
 
 type SaleRow = Omit<SaleLine, "discount_kurus" | "paid_kurus"> & { line_discount_kurus: number | null; cart_discount_kurus: number | null };
@@ -71,8 +80,8 @@ function salesBetween(db: Database, p: Period): SaleLine[] {
 /** Profit of one line (net of all discounts), or null when the purchase price was not known at sale time. */
 const lineProfit = (l: SaleLine) => (l.unit_cost_kurus === null ? null : l.paid_kurus - l.unit_cost_kurus * l.quantity);
 
-export function totalsOf(lines: SaleLine[]): Omit<ReportTotals, "cancelled_orders" | "cancelled_kurus" | "tip_kurus"> {
-  const totals = { revenue_kurus: 0, discount_kurus: 0, cost_kurus: 0, profit_kurus: 0, unknown_cost_revenue_kurus: 0, orders: 0, pieces: 0 };
+export function totalsOf(lines: SaleLine[], tips: readonly TipRow[] = []): Omit<ReportTotals, "cancelled_orders" | "cancelled_kurus"> {
+  const totals = { revenue_kurus: 0, discount_kurus: 0, cost_kurus: 0, profit_kurus: 0, unknown_cost_revenue_kurus: 0, orders: 0, pieces: 0, tip_kurus: 0 };
   const orders = new Set<number>();
   for (const l of lines) {
     orders.add(l.order_id);
@@ -86,12 +95,17 @@ export function totalsOf(lines: SaleLine[]): Omit<ReportTotals, "cancelled_order
       totals.profit_kurus += profit;
     }
   }
+  for (const t of tips) {
+    totals.tip_kurus += t.tip_kurus;
+    totals.revenue_kurus += t.tip_kurus;
+    totals.profit_kurus += t.tip_kurus;
+  }
   totals.orders = orders.size;
   return totals;
 }
 
 /** Sales by payment type: "nakit", then "kart" (zeros allowed), then null only when old orders without a type exist. */
-export function paymentsOf(lines: SaleLine[]): PaymentTotal[] {
+export function paymentsOf(lines: SaleLine[], tips: readonly TipRow[] = []): PaymentTotal[] {
   const rows = new Map<PaymentType | null, PaymentTotal & { ids: Set<number> }>();
   const row = (p: PaymentType | null) => {
     let r = rows.get(p);
@@ -108,32 +122,36 @@ export function paymentsOf(lines: SaleLine[]): PaymentTotal[] {
     r.revenue_kurus += l.paid_kurus;
     r.profit_kurus += lineProfit(l) ?? 0;
   }
+  for (const t of tips) {
+    const r = row(t.payment_type);
+    r.revenue_kurus += t.tip_kurus;
+    r.profit_kurus += t.tip_kurus;
+  }
   return [...rows.values()].map(({ ids, ...r }) => ({ ...r, orders: ids.size }));
 }
 
 function cancelledBetween(db: Database, p: Period, payment: PaymentType | null) {
   return db
     .query(
-      `SELECT COUNT(*) AS n, COALESCE(SUM(total_kurus), 0) AS kurus FROM orders
+      `SELECT COUNT(*) AS n, COALESCE(SUM(total_kurus + COALESCE(tip_kurus, 0)), 0) AS kurus FROM orders
        WHERE cancelled_at IS NOT NULL AND created_at >= ? AND created_at < ?${payment ? " AND payment_type = ?" : ""}`,
     )
     .get(istanbulMidnightUtc(p.start), istanbulMidnightUtc(p.end), ...(payment ? [payment] : [])) as { n: number; kurus: number };
 }
 
-/** Sum of the tips (bahşiş) of the orders that were not cancelled. */
-function tipsBetween(db: Database, p: Period, payment: PaymentType | null): number {
-  const row = db
+/** Tips (bahşiş) of the orders that were not cancelled, oldest first. */
+function tipsBetween(db: Database, p: Period): TipRow[] {
+  return db
     .query(
-      `SELECT COALESCE(SUM(tip_kurus), 0) AS kurus FROM orders
-       WHERE cancelled_at IS NULL AND created_at >= ? AND created_at < ?${payment ? " AND payment_type = ?" : ""}`,
+      `SELECT id AS order_id, created_at, payment_type, tip_kurus FROM orders
+       WHERE cancelled_at IS NULL AND tip_kurus > 0 AND created_at >= ? AND created_at < ? ORDER BY id`,
     )
-    .get(istanbulMidnightUtc(p.start), istanbulMidnightUtc(p.end), ...(payment ? [payment] : [])) as { kurus: number };
-  return row.kurus;
+    .all(istanbulMidnightUtc(p.start), istanbulMidnightUtc(p.end)) as TipRow[];
 }
 
-function fullTotals(db: Database, p: Period, lines: SaleLine[], payment: PaymentType | null): ReportTotals {
+function fullTotals(db: Database, p: Period, lines: SaleLine[], tips: TipRow[], payment: PaymentType | null): ReportTotals {
   const cancelled = cancelledBetween(db, p, payment);
-  return { ...totalsOf(lines), cancelled_orders: cancelled.n, cancelled_kurus: cancelled.kurus, tip_kurus: tipsBetween(db, p, payment) };
+  return { ...totalsOf(lines, tips), cancelled_orders: cancelled.n, cancelled_kurus: cancelled.kurus };
 }
 
 /**
@@ -153,9 +171,13 @@ export function salesReport(db: Database, kind: string, date: string, paymentFil
   const previous = shiftPeriod(period, -1);
   const allLines = salesBetween(db, period);
   const allPreviousLines = salesBetween(db, previous);
-  const only = (ls: SaleLine[]) => (payment ? ls.filter((l) => l.payment_type === payment) : ls);
+  const allTips = tipsBetween(db, period);
+  const allPreviousTips = tipsBetween(db, previous);
+  const only = <T extends { payment_type: PaymentType | null }>(rows: T[]) => (payment ? rows.filter((r) => r.payment_type === payment) : rows);
   const lines = only(allLines);
   const previousLines = only(allPreviousLines);
+  const tips = only(allTips);
+  const previousTips = only(allPreviousTips);
 
   // Breakdown rows.
   const buckets = bucketsFor(period).map((b) => ({ ...b, revenue_kurus: 0, profit_kurus: 0, orders: 0, pieces: 0 }));
@@ -170,6 +192,12 @@ export function salesReport(db: Database, kind: string, date: string, paymentFil
     b.pieces += l.quantity;
     if (!ordersPerBucket.has(key)) ordersPerBucket.set(key, new Set());
     ordersPerBucket.get(key)!.add(l.order_id);
+  }
+  for (const t of tips) {
+    const b = byKey.get(bucketKey(period.kind, t.created_at));
+    if (!b) continue;
+    b.revenue_kurus += t.tip_kurus;
+    b.profit_kurus += t.tip_kurus;
   }
   for (const b of buckets) b.orders = ordersPerBucket.get(b.key)?.size ?? 0;
 
@@ -213,11 +241,11 @@ export function salesReport(db: Database, kind: string, date: string, paymentFil
     payment,
     period,
     previous,
-    totals: fullTotals(db, period, lines, payment),
-    previous_totals: fullTotals(db, previous, previousLines, payment),
+    totals: fullTotals(db, period, lines, tips, payment),
+    previous_totals: fullTotals(db, previous, previousLines, previousTips, payment),
     buckets,
-    payments: paymentsOf(allLines),
-    previous_payments: paymentsOf(allPreviousLines),
+    payments: paymentsOf(allLines, allTips),
+    previous_payments: paymentsOf(allPreviousLines, allPreviousTips),
     products: [...top.values()].sort((a, b) => b.pieces - a.pieces || b.revenue_kurus - a.revenue_kurus),
     unsold,
     stock,

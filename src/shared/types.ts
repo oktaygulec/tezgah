@@ -104,7 +104,7 @@ export interface Order {
   /** Percent: hundredths of a percent (1000 = %10). Amount: kuruş. */
   cart_discount_value: number | null;
   cart_discount_kurus: number | null;
-  /** Bahşiş (tip) in kuruş, on top of total_kurus. Null = no tip (and for orders before 1.13.0). Not revenue. */
+  /** Bahşiş (tip) in kuruş, on top of total_kurus. Null = no tip (and for orders before 1.13.0). Reports count it as revenue. */
   tip_kurus: number | null;
   /** All discounts of the order in kuruş: line discounts + cart discount (computed; 0 when none). */
   discount_kurus: number;
@@ -335,13 +335,13 @@ export interface HealthResponse {
 // ---------- reports ----------
 
 export interface ReportTotals {
-  /** Net amount paid (after line and cart discounts). */
+  /** Net amount paid (after line and cart discounts), tips included. */
   revenue_kurus: number;
   /** Discounts given: line discounts + cart discounts. */
   discount_kurus: number;
   /** Purchase cost of the lines whose purchase price was known. */
   cost_kurus: number;
-  /** Gross profit of the lines whose purchase price was known. */
+  /** Gross profit of the lines whose purchase price was known, tips included (a tip has no cost). */
   profit_kurus: number;
   /** Revenue of lines sold without a known purchase price (not in the profit). */
   unknown_cost_revenue_kurus: number;
@@ -349,7 +349,7 @@ export interface ReportTotals {
   pieces: number;
   cancelled_orders: number;
   cancelled_kurus: number;
-  /** Bahşiş (tips) of the orders that were not cancelled. Not in the revenue. */
+  /** Bahşiş (tips) of the orders that were not cancelled. Already in revenue_kurus and profit_kurus. */
   tip_kurus: number;
 }
 

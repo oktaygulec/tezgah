@@ -1,7 +1,8 @@
 // Bahşiş (tip) arithmetic for the Satış screen. All amounts are integer kuruş.
 //
-// A tip is added on top of the order total (after all discounts). It is not revenue: reports count it
-// apart, and order.total_kurus stays the net amount of the goods. The cashier sets a tip in one of two modes:
+// A tip is added on top of the order total (after all discounts). order.total_kurus stays the net amount
+// of the goods and the tip is stored apart (tip_kurus). Reports count the tip as revenue with no cost.
+// The cashier sets a tip in one of two modes:
 //   - "total":  value = the new amount to collect (for example ₺95 → ₺100). tip = value − order total.
 //   - "amount": value = the tip itself (for example +₺5).
 // In "total" mode the tip follows the cart: when the order total changes, the tip changes too, and a

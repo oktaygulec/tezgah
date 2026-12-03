@@ -96,18 +96,28 @@ describe("orders with a tip", () => {
     expect(repo.listOrders(db)).toHaveLength(0);
   });
 
-  test("reports count tips apart from revenue, without cancelled orders, by payment type", () => {
-    const { db, tea } = setup();
+  test("reports count tips in revenue and profit (no cost), not in products; cancelled orders left out", () => {
+    const { db, tea } = setup(); // price 1000, cost 600
     const line = { product_id: tea.id, quantity: 1, unit_price_kurus: 1000 };
     repo.createOrder(db, { payment_type: "nakit", lines: [line], tip_kurus: 500 });
     repo.createOrder(db, { payment_type: "kart", lines: [line], tip_kurus: 200 });
     const cancelled = repo.createOrder(db, { payment_type: "nakit", lines: [line], tip_kurus: 1000 });
     repo.cancelOrder(db, cancelled.id);
     const today = istanbulDay();
-    const all = salesReport(db, "year", today);
-    expect(all.totals.revenue_kurus).toBe(2000);
-    expect(all.totals.tip_kurus).toBe(700);
-    expect(salesReport(db, "year", today, "nakit").totals.tip_kurus).toBe(500);
-    expect(salesReport(db, "year", today, "kart").totals.tip_kurus).toBe(200);
+
+    const all = salesReport(db, "day", today);
+    expect(all.totals).toMatchObject({ revenue_kurus: 2700, profit_kurus: 800 + 700, cost_kurus: 1200, tip_kurus: 700, orders: 2, pieces: 2 });
+    expect(all.totals.cancelled_kurus).toBe(1000 + 1000);
+    expect(all.products.map((p) => [p.name, p.revenue_kurus, p.profit_kurus])).toEqual([["Çay", 2000, 800]]);
+    expect(all.buckets.reduce((s, b) => s + b.revenue_kurus, 0)).toBe(2700);
+    expect(all.buckets.reduce((s, b) => s + b.profit_kurus, 0)).toBe(1500);
+    expect(all.payments.map((p) => [p.payment_type, p.revenue_kurus, p.profit_kurus])).toEqual([
+      ["nakit", 1500, 900],
+      ["kart", 1200, 600],
+    ]);
+
+    const cash = salesReport(db, "day", today, "nakit");
+    expect(cash.totals).toMatchObject({ revenue_kurus: 1500, profit_kurus: 900, tip_kurus: 500 });
+    expect(salesReport(db, "day", today, "kart").totals).toMatchObject({ revenue_kurus: 1200, tip_kurus: 200 });
   });
 });

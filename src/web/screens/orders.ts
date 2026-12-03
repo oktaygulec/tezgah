@@ -1,7 +1,8 @@
 // Satışlar (was Siparişler): orders of a day, newest first; click an order to see its lines or cancel it.
 // The list can be filtered by payment type (Nakit / Kredi Kartı). The detail can correct the payment type.
 // Discounts (1.10.0) show on the lines and under the lines; old orders have none.
-// A tip (bahşiş, 1.13.0) shows under the total; it is not part of the total (sales amount).
+// A tip (bahşiş, 1.13.0) is counted as revenue: the list amount and the day sum include it.
+// The detail shows the goods total, the tip and the amount collected.
 
 import { describeDiscount } from "../../shared/discount";
 import { formatMoney } from "../../shared/money";
@@ -63,7 +64,7 @@ export function createOrdersScreen(): Screen {
           h(
             "td",
             { class: "num strong order-amount" },
-            formatMoney(o.total_kurus),
+            formatMoney(o.total_kurus + (o.tip_kurus ?? 0)),
             o.discount_kurus > 0 && h("div", { class: "order-discount" }, `İndirim ${formatMoney(o.discount_kurus)}`),
             !!o.tip_kurus && h("div", { class: "order-tip" }, `Bahşiş +${formatMoney(o.tip_kurus)}`),
           ),
@@ -77,11 +78,11 @@ export function createOrdersScreen(): Screen {
     }
     const active = orders.filter((o) => !o.cancelled_at);
     const cancelled = orders.length - active.length;
-    const sum = active.reduce((s, o) => s + o.total_kurus, 0);
     const tips = active.reduce((s, o) => s + (o.tip_kurus ?? 0), 0);
+    const sum = active.reduce((s, o) => s + o.total_kurus, 0) + tips;
     summary.textContent =
       `${active.length} sipariş${payment ? ` (${PAYMENT_LABELS[payment]})` : ""}, toplam ${formatMoney(sum)}` +
-      (tips ? `, bahşiş ${formatMoney(tips)}` : "") +
+      (tips ? ` (${formatMoney(tips)} bahşiş dahil)` : "") +
       (cancelled ? ` (${cancelled} iptal edilen sipariş toplama dahil değil)` : "");
   }
 
