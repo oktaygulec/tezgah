@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import index from "../web/index.html";
-import { backupDatabase } from "./backup";
+import { backupDatabase, MAX_RESTORE_BYTES } from "./backup";
 import { openDatabase } from "./db";
 import { createLifetime, LIVE_PATH, logToFile, openAppWindow, showErrorBox } from "./desktop";
 import { apiRoutes, type AppHooks } from "./routes";
@@ -78,11 +78,13 @@ async function main() {
         hostname: "127.0.0.1",
         port,
         development: !isCompiled,
+        // Restoring a backup sends the whole database file (Bun's default limit is 128 MB).
+        maxRequestBodySize: MAX_RESTORE_BYTES,
         routes: {
           "/": index,
           // Each open Tezgah window keeps this WebSocket open (see desktop.ts).
           [LIVE_PATH]: (req, srv) => (srv.upgrade(req) ? undefined : new Response("WebSocket gerekli", { status: 400 })),
-          ...apiRoutes(db, hooks),
+          ...apiRoutes(db, hooks, dataDir),
         },
         fetch: () => new Response("Bulunamadı", { status: 404 }),
         websocket: lifetime.websocket,

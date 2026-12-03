@@ -21,6 +21,7 @@ import type {
   PriceBatch,
   PriceBatchResult,
   PriceUndoResult,
+  RestoreResult,
 } from "../shared/types";
 import type { PriceChange } from "../shared/bulkPrice";
 import type { Discount } from "../shared/discount";
@@ -119,6 +120,9 @@ export const api = {
   createLabelType: (input: LabelTypeInput) => request<LabelType>("POST", "/api/label-types", input),
   updateLabelType: (id: number, input: LabelTypeInput) => request<LabelType>("PUT", `/api/label-types/${id}`, input),
   deleteLabelType: (id: number) => request<{ ok: true }>("DELETE", `/api/label-types/${id}`),
+  /** Replaces all data with a backup file (.db). The server saves the current data first. */
+  restoreBackup: (file: File) =>
+    request<RestoreResult>("POST", "/api/restore", undefined, file.slice(0, file.size, "application/octet-stream")),
   health: () => request<HealthResponse>("GET", "/api/health"),
   checkUpdate: () => request<UpdateInfo>("GET", "/api/update"),
   installUpdate: () => request<{ ok: true; version: string }>("POST", "/api/update"),

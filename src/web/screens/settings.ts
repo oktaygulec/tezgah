@@ -27,7 +27,7 @@ import {
 } from "../../shared/types";
 import { api } from "../api";
 import { getLabelTypes, getSettings, loadLabelTypes, setSettings } from "../state";
-import { confirmDialog, errorMessage, h, run, toast, type Screen } from "../ui";
+import { confirmDialog, errorMessage, h, openDialog, run, toast, type Screen } from "../ui";
 import { createUpdatePanel } from "../updater";
 import { labelPreview, labelTypeOption, printDirect, SAMPLE_PRODUCT } from "./labels";
 
@@ -430,11 +430,49 @@ export function createSettingsScreen(): Screen {
     h("div", { class: "row" }, testButton),
   );
 
+  const restoreInput = h("input", { type: "file", accept: ".db", hidden: true });
+  const restoreButton = h("button", { type: "button", class: "btn btn-danger-outline", onclick: () => restoreInput.click() }, "Yedekten geri yükle");
+  restoreInput.addEventListener("change", () => run(restoreBackup));
+
+  /** Replaces all data with the chosen backup file, then reloads the page (lists and settings change). */
+  async function restoreBackup() {
+    const file = restoreInput.files?.[0];
+    restoreInput.value = ""; // the same file can be chosen again
+    if (!file) return;
+    const ok = await confirmDialog(
+      `"${file.name}" yedeği geri yüklensin mi? Şu anki tüm ürünler, satışlar, kategoriler ve ayarlar silinir. Yerlerine bu yedektekiler gelir. Program önce şu anki verilerin bir yedeğini alır.`,
+      "Geri yükle",
+    );
+    if (!ok) return;
+    restoreButton.disabled = true;
+    restoreButton.textContent = "Geri yükleniyor…";
+    try {
+      const result = await api.restoreBackup(file);
+      await openDialog<true>((close) => [
+        h("p", { class: "dialog-message" }, `Yedek geri yüklendi: ${result.products} ürün, ${result.orders} satış.`),
+        h("p", { class: "muted small" }, `Önceki veriler bu dosyaya kaydedildi: data\\backups\\${result.backup}`),
+        h("p", { class: "muted small" }, "Başka bir Tezgah penceresi açıksa onu kapatıp yeniden açın."),
+        h("div", { class: "dialog-actions" }, h("button", { type: "button", class: "btn btn-primary", autofocus: true, onclick: () => close(true) }, "Tamam")),
+      ]);
+      location.reload();
+    } finally {
+      restoreButton.disabled = false;
+      restoreButton.textContent = "Yedekten geri yükle";
+    }
+  }
+
   const system = card(
     "Yedek ve güncelleme",
     "card-system",
     h("p", { class: "muted small" }, "Veritabanının şu anki hâlini bilgisayarınıza indirir. Ürün fotoğrafları da yedeğin içindedir."),
     h("a", { class: "btn", href: "/api/backup", download: "" }, "Veritabanı yedeği indir"),
+    h(
+      "p",
+      { class: "muted small" },
+      "Yedekten geri yükle: bir yedek dosyası (.db) seçin. Şu anki tüm veriler yedektekilerle değişir. Program önce şu anki verilerin bir yedeğini data\\backups klasörüne kaydeder.",
+    ),
+    restoreButton,
+    restoreInput,
     h("hr", {}),
     versionText,
     createUpdatePanel(),

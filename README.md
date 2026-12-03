@@ -52,6 +52,10 @@ HTML import in `src/server/main.ts`. The UI uses system fonts, so there are no f
   last page closes its `/api/live` WebSocket (compiled builds only; `TEZGAH_KEEP_RUNNING=1` turns this off).
 - Data: `data/tezgah.db` beside the executable (in dev: the project folder). Created on first start.
 - Backup: every start writes `data/backups/tezgah-YYYYMMDD-HHmmss.db` (Istanbul time) with `VACUUM INTO`. The newest 30 are kept.
+- Restore: Ayarlar → Yedekten geri yükle sends a `.db` file to `POST /api/restore` (src/server/backup.ts). The server checks
+  the file (SQLite header, `quick_check`, Tezgah tables), runs the normal migrations on a temporary copy, refuses a
+  backup with tables or columns this version does not know (newer version), writes a backup of the current data, then
+  replaces every row in one transaction through `ATTACH`. The open connection stays, so no restart is needed; the page reloads.
 - Port: 5757. If a Tezgah already answers `/api/health` there, the new copy opens the browser and exits. If another program uses the port, the next 10 ports are tried. The app connects to the port before it binds, because macOS accepted a second bind to the same port in testing.
 - Stock: `products.stock_qty` (whole pieces) plus a `stock_movements` history with a reason per row
   (`initial`, `receive`, `remove`, `count`, `sale`, `sale_cancel`, `import`). A completed order lowers
@@ -209,6 +213,7 @@ scripts/build.ts builds the release files; scripts/make-icon.ts draws electron/b
 | `GET /api/printers` | `{ printers, default }` installed printers |
 | `POST /api/print` | `{ labels: [{ bitmap, width, height, copies }], label_type_id }` → RAW TSPL or PPLA job to the chosen printer |
 | `GET /api/backup` | download the current database |
+| `POST /api/restore` | body: a backup `.db` file (max 1 GB) → replaces all data, `{ backup, products, orders }`; the old data goes to `data/backups/` first |
 | `GET /api/update` | `{ current, latest, available, notes, url }` from the latest GitHub release |
 | `POST /api/update` | download, verify and install the latest release, then restart |
 

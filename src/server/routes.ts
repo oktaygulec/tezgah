@@ -13,6 +13,7 @@ import * as stock from "./stock";
 import * as prices from "./prices";
 import { lowStock, salesReport } from "./reports";
 import { checkForUpdate, installUpdate, VERSION } from "./update";
+import { MAX_RESTORE_BYTES, restoreDatabase } from "./backup";
 
 type Handler = (
   req: Request & { params: Record<string, string> },
@@ -111,7 +112,7 @@ export interface AppHooks {
   healthChecked?(): void;
 }
 
-export function apiRoutes(db: Database, hooks: AppHooks) {
+export function apiRoutes(db: Database, hooks: AppHooks, dataDir: string) {
   return {
     "/api/health": {
       GET: safe(() => {
@@ -246,6 +247,15 @@ export function apiRoutes(db: Database, hooks: AppHooks) {
     },
     "/api/backup": {
       GET: safe(() => download(new Uint8Array(db.serialize()), "application/octet-stream", `tezgah-${backupStamp()}.db`)),
+    },
+    "/api/restore": {
+      // Body: the backup file (.db) itself. All data is replaced; the old data goes to backups/ first.
+      POST: safe(async (req, server) => {
+        server.timeout(req, 300); // a large file with many photos can take a while
+        const length = Number(req.headers.get("content-length") ?? 0);
+        if (length > MAX_RESTORE_BYTES) throw new HttpError(413, "Yedek dosyası çok büyük (en fazla 1 GB).");
+        return json(restoreDatabase(db, dataDir, new Uint8Array(await req.arrayBuffer())));
+      }),
     },
     "/api/printers": {
       GET: safe(async () => {

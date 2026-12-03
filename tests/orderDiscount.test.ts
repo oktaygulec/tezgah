@@ -120,7 +120,7 @@ describe("orders with discounts", () => {
 
 describe("POST /api/orders", () => {
   async function post(db: Database, body: unknown) {
-    const routes = apiRoutes(db, { restart() {} });
+    const routes = apiRoutes(db, { restart() {} }, "/nonexistent");
     const req = Object.assign(new Request("http://127.0.0.1/api/orders", { method: "POST", body: JSON.stringify(body) }), { params: {} });
     const res = await routes["/api/orders"].POST(req, {} as Bun.Server<undefined>);
     return { status: res.status, body: (await res.json()) as OrderWithLines & { error?: string } };

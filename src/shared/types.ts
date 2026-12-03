@@ -163,6 +163,14 @@ export interface ImportResult {
   failed: { line: number; text: string; reason: string }[];
 }
 
+/** Answer of POST /api/restore. */
+export interface RestoreResult {
+  /** File name in the backups folder that holds the data from before the restore. */
+  backup: string;
+  products: number;
+  orders: number;
+}
+
 /** Command language of the label printer. TSPL: Xprinter, TSC and similar. PPLA: Argox (Datamax DPL compatible). */
 export type PrinterLanguage = "tspl" | "ppla";
 

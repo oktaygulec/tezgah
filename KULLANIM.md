@@ -401,4 +401,18 @@ Kendi yedeğinizi almak için:
 
 **Ayarlar** ekranındaki **Veritabanı yedeği indir** düğmesi de bir yedek dosyası indirir.
 
-Yedeği geri yüklemek için: programı kapatın. Yedek dosyasını `data\tezgah.db` adıyla kopyalayın. Programı açın.
+### Yedeği geri yükleme
+
+Dikkat: geri yükleme şu anki tüm verileri siler. Ürünler, satışlar, kategoriler ve ayarlar yedekteki hâline döner.
+
+1. **Ayarlar** ekranını açın.
+2. **Yedek ve güncelleme** bölümünde **Yedekten geri yükle** düğmesine basın.
+3. Yedek dosyasını seçin. Örnek: `data\backups\tezgah-20261203-093000.db` veya USB bellekteki bir yedek.
+4. Soruyu okuyun. **Geri yükle** düğmesine basın.
+5. Sonuç penceresinde **Tamam** düğmesine basın. Sayfa yenilenir.
+
+Program, geri yüklemeden önce şu anki verilerin bir yedeğini `data\backups` klasörüne kaydeder. Sonuç penceresi bu dosyanın adını gösterir. Yanlış yedeği yüklediyseniz bu dosyayı aynı yolla geri yükleyin.
+
+Eski bir sürümün yedeği de yüklenebilir. Daha yeni bir sürümün yedeği yüklenmez: önce Tezgah'ı güncelleyin.
+
+Başka bir Tezgah penceresi açıksa geri yüklemeden sonra onu kapatıp yeniden açın.
