@@ -28,7 +28,7 @@ export const isDiscountKind = (v: unknown): v is DiscountKind => DISCOUNT_KINDS.
 /** Percent text without needless zeros: 1000 → "10", 750 → "7,5". */
 export const percentText = (hundredths: number) => (hundredths / 100).toLocaleString("tr-TR", { maximumFractionDigits: 2 });
 
-/** Short text for a discount: "%10" or "₺5,00". */
+/** Short text for a discount: "%10" or "5,00 ₺". */
 export function describeDiscount(d: Discount): string {
   return d.kind === "percent" ? `%${percentText(d.value)}` : formatMoney(d.value);
 }

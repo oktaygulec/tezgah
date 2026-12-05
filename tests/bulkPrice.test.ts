@@ -52,9 +52,9 @@ describe("applyRule", () => {
 
   test("describe", () => {
     expect(describeRule(rule("increase_percent", 750, 100), ["price_kurus", "helium_price_kurus"])).toBe(
-      "satış fiyatı, helyumlu fiyat: %7,5 artış, ₺1,00 katına yukarı yuvarlama",
+      "satış fiyatı, helyumlu fiyat: %7,5 artış, 1,00\u00a0₺ katına yukarı yuvarlama",
     );
-    expect(describeRule(rule("set", 1500, 100), ["cost_kurus"])).toBe("alış fiyatı: yeni fiyat ₺15,00");
+    expect(describeRule(rule("set", 1500, 100), ["cost_kurus"])).toBe("alış fiyatı: yeni fiyat 15,00\u00a0₺");
   });
 });
 

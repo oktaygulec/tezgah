@@ -189,7 +189,7 @@ function openProductDialog(opts: { product?: Product; barcode?: string }): Promi
     const checkHelium = () => show(heliumField, helium, heliumOn() ? heliumTextError(helium.value) : null);
     function checkPrice() {
       const error = priceTextError(price.value);
-      priceField.hint.textContent = !error && parseMoney(price.value) === 0 ? "Fiyat ₺0,00. Doğru mu?" : "";
+      priceField.hint.textContent = !error && parseMoney(price.value) === 0 ? `Fiyat ${formatMoney(0)}. Doğru mu?` : "";
       return show(priceField, price, error);
     }
     /** Empty means 0. */

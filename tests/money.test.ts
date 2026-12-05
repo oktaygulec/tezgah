@@ -30,9 +30,10 @@ describe("parseMoney", () => {
 
 describe("formatMoney", () => {
   test("Turkish lira format", () => {
-    expect(formatMoney(1250)).toBe("₺12,50");
-    expect(formatMoney(123456)).toBe("₺1.234,56");
-    expect(formatMoney(0)).toBe("₺0,00");
+    expect(formatMoney(1250)).toBe("12,50\u00a0₺");
+    expect(formatMoney(123456)).toBe("1.234,56\u00a0₺");
+    expect(formatMoney(0)).toBe("0,00\u00a0₺");
+    expect(formatMoney(-500)).toBe("-5,00\u00a0₺");
   });
 
   test("plain format for CSV", () => {

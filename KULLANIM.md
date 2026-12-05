@@ -105,11 +105,11 @@ Bahşiş, indirimlerden sonraki toplamın üstüne eklenir. Bahşiş ciroya ve k
 
 1. Alttaki **Bahşiş** düğmesine basın. Düğme **Sepet indirimi** düğmesinin yanındadır.
 2. Bir yöntem seçin:
-   - **Toplamı değiştir:** müşteriden alınacak yeni toplamı yazın. Örnek: toplam ₺95 ise `100` yazın. Bahşiş ₺5 olur.
+   - **Toplamı değiştir:** müşteriden alınacak yeni toplamı yazın. Örnek: toplam 95 ₺ ise `100` yazın. Bahşiş 5 ₺ olur.
    - **Tutar ekle:** bahşişi yazın. Örnek: `5`.
 3. **Tahsil edilecek** tutarı kontrol edin. **Enter**'a veya **Uygula** düğmesine basın.
 
-Hızlı düğmeler bahşişi hemen uygular. **Toplamı değiştir** yönteminde düğmeler toplamı yukarı yuvarlar (₺5, ₺10, ₺50, ₺100). **Tutar ekle** yönteminde düğmeler sabit bahşiş ekler.
+Hızlı düğmeler bahşişi hemen uygular. **Toplamı değiştir** yönteminde düğmeler toplamı yukarı yuvarlar (5 ₺, 10 ₺, 50 ₺, 100 ₺). **Tutar ekle** yönteminde düğmeler sabit bahşiş ekler.
 
 Bahşiş varsa ekranın altında **Sipariş toplamı** ve **Bahşiş** görünür. **TOPLAM** müşteriden alınacak tutarı gösterir.
 
@@ -153,7 +153,7 @@ Sayfa yenilenirse yarım kalan sipariş kaybolmaz.
    - **Yüzde artır** veya **Yüzde indir**: oranı yazın, örneğin `10` veya `7,5`.
    - **Tutar ekle** veya **Tutar düş**: tutarı yazın, örneğin `2,50`.
    - **Yeni fiyat ver**: seçili ürünlerin hepsine aynı fiyatı verir.
-2. İsterseniz yuvarlamayı seçin. Örnek: **1 TL'ye yukarı** seçilirse ₺16,13 fiyatı ₺17,00 olur.
+2. İsterseniz yuvarlamayı seçin. Örnek: **1 TL'ye yukarı** seçilirse 16,13 ₺ fiyatı 17,00 ₺ olur.
 3. Hangi fiyatların değişeceğini işaretleyin: **Satış fiyatı**, **Helyumlu fiyat**, **Alış fiyatı**.
 4. Ürünleri seçin. Arama, kategori ve **Favoriler** kutusu listeyi süzer. Değişmeyecek ürünün işaretini kaldırın.
 5. Listede eski ve yeni fiyatı kontrol edin. Eski fiyatın üstü çizilidir, yeni fiyat mavidir.

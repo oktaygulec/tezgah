@@ -90,7 +90,7 @@ describe("discount validation", () => {
   test("short text", () => {
     expect(describeDiscount(pct(10))).toBe("%10");
     expect(describeDiscount({ kind: "percent", value: 750 })).toBe("%7,5");
-    expect(describeDiscount(amt(250)).replace(/\s/g, "")).toBe("₺2,50");
+    expect(describeDiscount(amt(250)).replace(/\s/g, "")).toBe("2,50₺");
   });
 });
 

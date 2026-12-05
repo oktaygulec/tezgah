@@ -39,8 +39,8 @@ describe("tip arithmetic", () => {
   });
 
   test("describeTip", () => {
-    expect(describeTip({ mode: "amount", value: 500 })).toBe("+₺5,00");
-    expect(describeTip({ mode: "total", value: 10000 })).toBe("₺100,00 toplam");
+    expect(describeTip({ mode: "amount", value: 500 })).toBe("+5,00\u00a0₺");
+    expect(describeTip({ mode: "total", value: 10000 })).toBe("100,00\u00a0₺ toplam");
   });
 
   test("roundUpTotals gives the next whole ₺5, ₺10, ₺50, ₺100 without repeats", () => {

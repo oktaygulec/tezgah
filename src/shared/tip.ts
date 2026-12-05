@@ -56,7 +56,7 @@ export function tipKurus(total: number, tip: Tip | null | undefined): number {
   return Math.max(kurus, 0);
 }
 
-/** Short text for a tip: "₺100,00 toplam" or "+₺5,00". */
+/** Short text for a tip: "100,00 ₺ toplam" or "+5,00 ₺". */
 export function describeTip(tip: Tip): string {
   return tip.mode === "total" ? `${formatMoney(tip.value)} toplam` : `+${formatMoney(tip.value)}`;
 }

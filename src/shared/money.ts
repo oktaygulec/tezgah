@@ -1,6 +1,6 @@
 // Money is always an integer number of kuruş (1 TL = 100 kuruş).
 
-const currency = new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" });
+const grouped = new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const plain = new Intl.NumberFormat("tr-TR", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -9,9 +9,12 @@ const plain = new Intl.NumberFormat("tr-TR", {
 
 export const MAX_PRICE_KURUS = 100_000_000_00; // 100 million TL
 
-/** "₺12,50" */
+/**
+ * "12,50 ₺", "1.234,56 ₺": the sign after the number, as shops write it.
+ * (Intl's tr-TR currency format puts it first: "₺12,50".) A no-break space keeps the sign on the number's line.
+ */
 export function formatMoney(kurus: number): string {
-  return currency.format(kurus / 100);
+  return `${grouped.format(kurus / 100)}\u00a0₺`;
 }
 
 /** "12,50" (no symbol, no grouping) for CSV and form fields. */
