@@ -4,12 +4,17 @@
 
 import { BARCODE_MODE_NAMES, BARCODE_MODES, categoryFormatError, categoryPrefix, makeCategoryBarcode, maxCategoryCode, type BarcodeMode } from "../../shared/barcode";
 import {
+  HALF_DIRECTION_NAMES,
+  HALF_DIRECTIONS,
   LABEL_LAYOUTS,
   LABEL_TYPE_LABELS,
   LABEL_TYPE_RANGES,
   LAYOUT_NAMES,
   MAX_LABEL_TYPE_NAME,
+  hasDirection,
   labelTypeErrors,
+  usesBarcodeHeight,
+  type HalfDirection,
   type LabelLayout,
   type LabelType,
   type LabelTypeInput,
@@ -44,12 +49,13 @@ const TYPE_FIELDS: [LabelTypeNumberKey, number][] = [
   ["price_font_pt", 1],
   ["digits_font_pt", 0.5],
 ];
-/** Fields that each layout does not use. */
-const HIDDEN_FIELDS: Record<LabelLayout, LabelTypeNumberKey[]> = {
-  standart: [],
-  katlanir: ["barcode_height_mm", "digits_font_pt"],
-  katlanir_barkod: ["barcode_height_mm"],
-};
+/** Number fields that a label type does not use. */
+function hiddenFields(t: Pick<LabelTypeInput, "layout" | "direction">): LabelTypeNumberKey[] {
+  const hidden: LabelTypeNumberKey[] = [];
+  if (!usesBarcodeHeight(t)) hidden.push("barcode_height_mm");
+  if (t.layout === "katlanir") hidden.push("digits_font_pt");
+  return hidden;
+}
 const PRINTER_FIELDS: [NumericSettingKey, number][] = [
   ["print_density", 1],
   ["print_speed", 1],
@@ -88,6 +94,7 @@ export function createSettingsScreen(): Screen {
   const typeSelect = h("select", { class: "input", "aria-label": "Düzenlenen etiket tipi" });
   const typeName = h("input", { class: "input", maxLength: MAX_LABEL_TYPE_NAME });
   const layoutSelect = h("select", { class: "input" }, ...LABEL_LAYOUTS.map((l) => h("option", { value: l }, LAYOUT_NAMES[l])));
+  const directionSelect = h("select", { class: "input" }, ...HALF_DIRECTIONS.map((d) => h("option", { value: d }, HALF_DIRECTION_NAMES[d])));
   const typeNumbers = new Map<LabelTypeNumberKey, HTMLInputElement>();
   const showName = h("input", { type: "checkbox" });
   const showPrice = h("input", { type: "checkbox" });
@@ -220,6 +227,7 @@ export function createSettingsScreen(): Screen {
     typeSelect.value = String(t.id);
     typeName.value = t.name;
     layoutSelect.value = t.layout;
+    directionSelect.value = t.direction;
     for (const [key, input] of typeNumbers) input.value = String(t[key]);
     showName.checked = t.show_name;
     showPrice.checked = t.show_price;
@@ -229,8 +237,10 @@ export function createSettingsScreen(): Screen {
   }
 
   function showLayoutFields() {
-    const hidden = HIDDEN_FIELDS[layoutSelect.value as LabelLayout] ?? [];
+    const layout = layoutSelect.value as LabelLayout;
+    const hidden = hiddenFields({ layout, direction: directionSelect.value as HalfDirection });
     for (const [key, el] of typeFieldEls) el.hidden = hidden.includes(key);
+    directionField.hidden = !hasDirection(layout);
   }
 
   function readForm(): Settings {
@@ -254,6 +264,7 @@ export function createSettingsScreen(): Screen {
       ...editing,
       name: typeName.value.trim(),
       layout: layoutSelect.value as LabelLayout,
+      direction: directionSelect.value as HalfDirection,
       show_name: showName.checked,
       show_price: showPrice.checked,
     };
@@ -376,6 +387,7 @@ export function createSettingsScreen(): Screen {
     barcodeModeHint,
   );
 
+  const directionField = field("Yön (her yarımda barkod ve fiyat)", directionSelect, "t.direction");
   // The show_price error line is shown under the check boxes (a check box has no room for it).
   fieldErrors.set("t.show_price", { input: showPrice, error: h("div", {}) });
   const label = card(
@@ -394,6 +406,7 @@ export function createSettingsScreen(): Screen {
           { class: "fields-grid" },
           field("Tipin adı", typeName, "t.name"),
           field("Düzen", layoutSelect, "t.layout"),
+          directionField,
           ...TYPE_FIELDS.map(typeField),
         ),
         h("div", { class: "row checks" }, h("label", { class: "check" }, showName, " Ürün adını göster"), h("label", { class: "check" }, showPrice, " Fiyatı göster")),
@@ -491,7 +504,7 @@ export function createSettingsScreen(): Screen {
     if (e.target === typeSelect) return;
     if (isType) typeDirty = true;
     else settingsDirty = true;
-    if (e.target === layoutSelect) showLayoutFields();
+    if (e.target === layoutSelect || e.target === directionSelect) showLayoutFields();
     if (e.target === languageSelect) showLanguageFields();
     if (e.target === barcodeMode || BARCODE_FIELDS.some(([key]) => e.target === numbers.get(key))) showBarcodeModeHint();
     markDirty();

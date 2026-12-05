@@ -85,6 +85,17 @@ describe("label type rules", () => {
     expect(labelTypeErrors({ ...barcodeHalf, barcode_height_mm: 20 })).toEqual({});
     expect(labelTypeErrors({ ...barcodeHalf, margin_mm: 5 }).margin_mm).toContain("çok büyük");
     expect(labelTypeErrors({ ...barcodeHalf, show_name: false, show_price: false }).show_price).toContain("en az biri");
+    // Barcode and price on each half: the same half rules.
+    const barcodePrice = { ...FOLDED_LABEL_TYPE, layout: "katlanir_barkod_fiyat" as const };
+    expect(labelTypeErrors({ ...barcodePrice, barcode_height_mm: 20 })).toEqual({});
+    expect(labelTypeErrors({ ...barcodePrice, margin_mm: 5 }).margin_mm).toContain("çok büyük");
+    expect(labelTypeErrors({ ...barcodePrice, show_name: false, show_price: false }).show_price).toContain("en az biri");
+    // Vertical halves use the barcode height, which must leave room in the half.
+    const vertical = { ...barcodePrice, direction: "dikey_fiyat_ustte" as const, height_mm: 30, barcode_height_mm: 10 };
+    expect(labelTypeErrors(vertical)).toEqual({});
+    expect(labelTypeErrors({ ...vertical, direction: "dikey_barkod_ustte" })).toEqual({});
+    expect(labelTypeErrors({ ...vertical, barcode_height_mm: 29 }).barcode_height_mm).toContain("iç yüksekliğinden");
+    expect(labelTypeErrors({ ...vertical, direction: "yan" as never }).direction).toContain("yönü");
     // The printable part must fit on the roll.
     expect(labelTypeErrors({ ...FOLDED_LABEL_TYPE, paper_width_mm: 80, print_x_mm: 10 })).toEqual({});
     expect(labelTypeErrors({ ...FOLDED_LABEL_TYPE, paper_width_mm: 50, print_x_mm: 10 }).paper_width_mm).toContain("55 mm");

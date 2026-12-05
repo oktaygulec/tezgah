@@ -263,8 +263,8 @@ Yeni bir tip eklemek için **Yeni tip** düğmesine basın. Program açık tipin
 
 Etiket tipinin kutuları:
 
-- **Düzen**: **Standart** (ad, fiyat, barkod), **Katlanır (iki yarım aynı)** veya **Katlanır (bir yarım barkod, bir yarım fiyat)**. İki yarımı aynı olan katlanır etikette barkod yoktur. Barkodlu katlanır etikette sol yarımda barkod ve rakamları, sağ yarımda fiyat vardır. **Ürün adını göster** işaretliyse ürün adı fiyatın üstüne küçük yazılır.
-- Barkodlu katlanır etikette 13 haneli barkod yarım etikete yalnızca çok ince çizgilerle sığar. Bu tipi ilk kez kullanmadan önce bir deneme etiketi yazdırın. Barkodu okuyucu ile okutun.
+- **Düzen**: **Standart** (ad, fiyat, barkod), **Katlanır (iki yarım aynı)**, **Katlanır (bir yarım barkod, bir yarım fiyat)** veya **Katlanır (iki yarımda barkod ve fiyat)**. İki yarımı aynı olan katlanır etikette barkod yoktur. Bir yarımı barkod olan etikette sol yarımda barkod ve rakamları, sağ yarımda fiyat vardır. İki yarımda barkod ve fiyat olan etikette her yarımda barkod ve fiyat vardır. **Yön** kutusu bu ikisinin yerini seçer: **Yatay** (barkod solda, fiyat sağda), **Dikey (fiyat üstte, barkod altta)** veya **Dikey (barkod üstte, fiyat altta)**. Dikey yönde barkod çizgilerinin boyunu **Barkod yüksekliği** belirler. Fiyat kalan yere yazılır. Uzun etiketlerde dikey yönü seçin. **Ürün adını göster** işaretliyse ürün adı fiyatın üstüne küçük yazılır.
+- Barkodlu katlanır etiketlerde 13 haneli barkod yarım etikete yalnızca çok ince çizgilerle sığar. Bu tipleri ilk kez kullanmadan önce bir deneme etiketi yazdırın. Barkodu okuyucu ile okutun.
 - **Etiket genişliği** ve **Etiket yüksekliği**: basılan kısmın ölçüsü. Katlanır etikette genişlik iki yarımın toplamıdır. Örnek: 45 ve 10.
 - **Rulo genişliği**: arka kağıdın tüm genişliği. Kuyruklu etikette kuyruk da dahildir. Normal etikette etiket genişliği ile aynıdır.
 - **Etiketin soldan uzaklığı**: rulonun sol kenarından basılan kısmın sol kenarına olan uzaklık. Basılan kısım en soldaysa 0 yazın.

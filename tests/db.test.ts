@@ -188,6 +188,15 @@ describe("label types", () => {
     expect(() => repo.updateLabelType(db, created.id, { name: "standart 40×30" })).toThrow("zaten var");
     expect(() => repo.updateLabelType(db, created.id, { paper_width_mm: 20 })).toThrow("Rulo genişliği");
     expect(() => repo.updateLabelType(db, created.id, { layout: "yan" })).toThrow("düzeni");
+    expect(repo.updateLabelType(db, created.id, { layout: "katlanir_barkod_fiyat", direction: "dikey_barkod_ustte", height_mm: 20 })).toMatchObject({
+      direction: "dikey_barkod_ustte",
+    });
+    expect(() => repo.updateLabelType(db, created.id, { direction: "yan" })).toThrow("yönü");
+    // A type saved before the direction field (1.13 and older) reads as side by side.
+    const { name: _name, direction: _direction, ...oldData } = FOLDED_LABEL_TYPE;
+    const oldId = Number(db.query("INSERT INTO label_types (name, data) VALUES ('Eski', ?)").run(JSON.stringify(oldData)).lastInsertRowid);
+    expect(repo.getLabelType(db, oldId).direction).toBe("yatay");
+    repo.deleteLabelType(db, oldId);
     expect(() => repo.createLabelType(db, { name: "" })).toThrow("ad verin");
     expect(() => repo.updateLabelType(db, 999, { gap_mm: 3 })).toThrow("bulunamadı");
 

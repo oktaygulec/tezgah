@@ -1,22 +1,46 @@
 // Label types (etiket tipleri): the size, layout and content options of one kind of label roll.
 // The printer settings (printer, language, darkness, speed, offsets, rotation) are in Settings.
 
-export type LabelLayout = "standart" | "katlanir" | "katlanir_barkod";
+export type LabelLayout = "standart" | "katlanir" | "katlanir_barkod" | "katlanir_barkod_fiyat";
 
-export const LABEL_LAYOUTS: LabelLayout[] = ["standart", "katlanir", "katlanir_barkod"];
+export const LABEL_LAYOUTS: LabelLayout[] = ["standart", "katlanir", "katlanir_barkod", "katlanir_barkod_fiyat"];
 
 export const LAYOUT_NAMES: Record<LabelLayout, string> = {
   standart: "Standart (ad, fiyat, barkod)",
   katlanir: "Katlanır (iki yarım aynı, takı etiketi)",
   katlanir_barkod: "Katlanır (bir yarım barkod, bir yarım fiyat)",
+  katlanir_barkod_fiyat: "Katlanır (iki yarımda barkod ve fiyat)",
 };
 
 /** Folded layouts: the printable part is two halves, folded around the item. */
-export const isFolded = (layout: LabelLayout) => layout === "katlanir" || layout === "katlanir_barkod";
+export const isFolded = (layout: LabelLayout) => layout !== "standart";
+
+/**
+ * How the barcode and the price sit in each half of the "katlanir_barkod_fiyat" layout:
+ * side by side, or one over the other (and which one is on top).
+ */
+export type HalfDirection = "yatay" | "dikey_fiyat_ustte" | "dikey_barkod_ustte";
+
+export const HALF_DIRECTIONS: HalfDirection[] = ["yatay", "dikey_fiyat_ustte", "dikey_barkod_ustte"];
+
+export const HALF_DIRECTION_NAMES: Record<HalfDirection, string> = {
+  yatay: "Yatay (barkod solda, fiyat sağda)",
+  dikey_fiyat_ustte: "Dikey (fiyat üstte, barkod altta)",
+  dikey_barkod_ustte: "Dikey (barkod üstte, fiyat altta)",
+};
+
+/** The layout has a "Yön" choice. */
+export const hasDirection = (layout: LabelLayout) => layout === "katlanir_barkod_fiyat";
+
+/** The label type uses barcode_height_mm: the standard layout and the vertical barcode + price halves. */
+export const usesBarcodeHeight = (t: Pick<LabelTypeInput, "layout" | "direction">) =>
+  t.layout === "standart" || (hasDirection(t.layout) && t.direction !== "yatay");
 
 export interface LabelTypeInput {
   name: string;
   layout: LabelLayout;
+  /** "katlanir_barkod_fiyat" only: the barcode and the price side by side or one over the other. */
+  direction: HalfDirection;
   /** Width of the printable part. On a folded label: both halves together. */
   width_mm: number;
   height_mm: number;
@@ -33,7 +57,10 @@ export interface LabelTypeInput {
   margin_mm: number;
   show_name: boolean;
   show_price: boolean;
-  /** Standard layout only. (The barcode half of a folded label uses all the height it has.) */
+  /**
+   * Height of the bars: the standard layout and the vertical barcode + price halves.
+   * (The other folded barcodes use all the height they have.)
+   */
   barcode_height_mm: number;
   name_font_pt: number;
   price_font_pt: number;
@@ -49,6 +76,7 @@ export interface LabelType extends LabelTypeInput {
 export const DEFAULT_LABEL_TYPE: LabelTypeInput = {
   name: "Standart 40×30",
   layout: "standart",
+  direction: "yatay",
   width_mm: 40,
   height_mm: 30,
   paper_width_mm: 40,
@@ -67,6 +95,7 @@ export const DEFAULT_LABEL_TYPE: LabelTypeInput = {
 export const FOLDED_LABEL_TYPE: LabelTypeInput = {
   name: "Takı 45×10 (katlanır)",
   layout: "katlanir",
+  direction: "yatay",
   width_mm: 45,
   height_mm: 10,
   paper_width_mm: 45,
@@ -120,6 +149,7 @@ export function labelTypeErrors(t: LabelTypeInput): LabelTypeErrors {
   if (typeof t.name !== "string" || !t.name.trim()) errors.name = "Etiket tipine bir ad verin.";
   else if (t.name.trim().length > MAX_LABEL_TYPE_NAME) errors.name = `Etiket tipinin adı en fazla ${MAX_LABEL_TYPE_NAME} karakter olabilir.`;
   if (!LABEL_LAYOUTS.includes(t.layout)) errors.layout = "Etiket düzeni hatalı.";
+  if (!HALF_DIRECTIONS.includes(t.direction)) errors.direction = "Etiket yönü hatalı.";
   for (const [key, [min, max]] of Object.entries(LABEL_TYPE_RANGES) as [LabelTypeNumberKey, [number, number]][]) {
     const value = t[key];
     if (typeof value !== "number" || !Number.isFinite(value)) errors[key] = `${LABEL_TYPE_LABELS[key]}: bir sayı yazın.`;
@@ -136,7 +166,7 @@ export function labelTypeErrors(t: LabelTypeInput): LabelTypeErrors {
     const partWidth = isFolded(t.layout) ? t.width_mm / 2 : t.width_mm;
     if (t.margin_mm * 2 >= Math.min(partWidth, t.height_mm)) errors.margin_mm = `${LABEL_TYPE_LABELS.margin_mm}: etiket için çok büyük.`;
   }
-  if (t.layout === "standart" && !errors.barcode_height_mm && !errors.margin_mm && !errors.height_mm) {
+  if (usesBarcodeHeight(t) && !errors.barcode_height_mm && !errors.margin_mm && !errors.height_mm) {
     if (t.barcode_height_mm >= t.height_mm - 2 * t.margin_mm) {
       errors.barcode_height_mm = `${LABEL_TYPE_LABELS.barcode_height_mm}: etiketin iç yüksekliğinden küçük olmalı.`;
     }
