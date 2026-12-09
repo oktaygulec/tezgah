@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as repo from "../src/server/db";
 import { lowStock, salesReport } from "../src/server/reports";
 import { addDays, bucketKey, bucketsFor, istanbulMidnightUtc, percentChange, periodFor, shiftPeriod } from "../src/shared/report";
+import { istanbulDay } from "../src/shared/time";
 import type { PaymentType } from "../src/shared/types";
 
 describe("periods (Istanbul time)", () => {
@@ -117,18 +118,21 @@ describe("sales report", () => {
     expect(r.payments).toEqual([
       { payment_type: "nakit", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
       { payment_type: "kart", orders: 2, revenue_kurus: 3500, profit_kurus: 1200 },
+      { payment_type: "iban", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
     ]);
     expect(r.payments.reduce((s, p) => s + p.revenue_kurus, 0)).toBe(r.totals.revenue_kurus);
     expect(r.payments.reduce((s, p) => s + p.profit_kurus, 0)).toBe(r.totals.profit_kurus);
     expect(r.previous_payments).toEqual([
       { payment_type: "nakit", orders: 1, revenue_kurus: 1000, profit_kurus: 0 },
       { payment_type: "kart", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
+      { payment_type: "iban", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
     ]);
 
     // An empty period still has both rows.
     expect(salesReport(db, "month", "2026-01-01").payments).toEqual([
       { payment_type: "nakit", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
       { payment_type: "kart", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
+      { payment_type: "iban", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
     ]);
   });
 
@@ -141,13 +145,14 @@ describe("sales report", () => {
     expect(r.payments).toEqual([
       { payment_type: "nakit", orders: 1, revenue_kurus: 2000, profit_kurus: 800 },
       { payment_type: "kart", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
+      { payment_type: "iban", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
       { payment_type: null, orders: 1, revenue_kurus: 1000, profit_kurus: 400 },
     ]);
     // A cancelled old order does not add a null row.
     const oldCancelled = order([[tea.id, 1, 1000]], "2026-10-10T09:00:00.000Z");
     db.query("UPDATE orders SET payment_type = NULL WHERE id = ?").run(oldCancelled.id);
     repo.cancelOrder(db, oldCancelled.id);
-    expect(salesReport(db, "month", "2026-11-21").previous_payments.map((p) => p.payment_type)).toEqual(["nakit", "kart"]);
+    expect(salesReport(db, "month", "2026-11-21").previous_payments.map((p) => p.payment_type)).toEqual(["nakit", "kart", "iban"]);
   });
 
   test("a payment filter counts only orders of that type", () => {
@@ -206,7 +211,7 @@ describe("sales report", () => {
       expect(r.unsold).toEqual(all.unsold);
       expect(r.stock).toEqual(all.stock);
     }
-    expect(all.payments.map((p) => p.payment_type)).toEqual(["nakit", "kart", null]);
+    expect(all.payments.map((p) => p.payment_type)).toEqual(["nakit", "kart", "iban", null]);
   });
 
   test("a payment filter with a bad value is refused", () => {
@@ -230,6 +235,7 @@ describe("sales report", () => {
     expect(r.payments).toEqual([
       { payment_type: "nakit", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
       { payment_type: "kart", orders: 1, revenue_kurus: 2000, profit_kurus: 800 },
+      { payment_type: "iban", orders: 0, revenue_kurus: 0, profit_kurus: 0 },
     ]);
     expect(salesReport(db, "month", "2026-11-21", "kart").totals.revenue_kurus).toBe(2000);
     expect(r.totals.revenue_kurus).toBe(2000);
@@ -252,5 +258,18 @@ describe("low stock", () => {
     const list = lowStock(db, 5);
     expect(list.map((p) => [p.name, p.stock_qty, p.sold_30d])).toEqual([["C", 0, 0], ["A", 3, 2]]);
     expect(list[0]!.id).toBe(c.id);
+  });
+});
+
+describe("IBAN in the sales report (1.15)", () => {
+  test("IBAN orders get their own row and filter", () => {
+    const db = repo.openDatabase(":memory:");
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500, cost_kurus: 200 }, 10);
+    const o = repo.createOrder(db, { payment_type: "iban", lines: [{ product_id: p.id, quantity: 2, unit_price_kurus: 500 }] });
+    const day = istanbulDay(new Date(o.created_at));
+    const r = salesReport(db, "month", day);
+    expect(r.payments.find((x) => x.payment_type === "iban")).toEqual({ payment_type: "iban", orders: 1, revenue_kurus: 1000, profit_kurus: 600 });
+    expect(salesReport(db, "month", day, "iban").totals.revenue_kurus).toBe(1000);
+    expect(salesReport(db, "month", day, "nakit").totals.revenue_kurus).toBe(0);
   });
 });

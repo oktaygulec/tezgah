@@ -1,7 +1,7 @@
 // Raporlar: sales totals and gross profit per day / week / month / year, compared with the previous
 // period; sales by payment type; a breakdown table; best-selling products; current stock value;
 // products that did not sell. Revenue is the net amount paid; "Verilen indirim" shows the discounts given.
-// A payment filter (Tümü / Nakit / Kredi Kartı) limits the totals, the
+// A payment filter (Tümü / Nakit / Kredi Kartı / IBAN) limits the totals, the
 // breakdown and the best sellers to one payment type; the "Ödeme Türü" section and stock stay unfiltered.
 
 import { formatMoney } from "../../shared/money";
@@ -43,6 +43,9 @@ function changeBadge(current: number, previous: number, short = false) {
   const cls = change > 0 ? "change up" : change < 0 ? "change down" : "change muted";
   return h("span", { class: cls }, `${change > 0 ? "▲" : change < 0 ? "▼" : "="} ${pct(Math.abs(change))}${short ? "" : " önceki döneme göre"}`);
 }
+
+/** Title badge of a payment filtered report. */
+const FILTER_TITLES: Record<PaymentType, string> = { nakit: "Nakit satışlar", kart: "Kredi kartı satışları", iban: "IBAN satışları" };
 
 function card(title: string, value: string, ...extra: (Node | string | false)[]) {
   return h("div", { class: "report-card" }, h("div", { class: "report-card-title" }, title), h("div", { class: "report-card-value" }, value), ...extra.filter((x): x is Node | string => x !== false));
@@ -92,7 +95,7 @@ export function createReportsScreen(): Screen {
     // The filter of the report that was loaded (from the server), not only the value in the box.
     const filter = r.payment;
     title.replaceChildren(
-      ...(filter ? [h("span", { class: `badge-pay badge-pay-${filter} report-filter` }, filter === "nakit" ? "Nakit satışlar" : "Kredi kartı satışları")] : []),
+      ...(filter ? [h("span", { class: `badge-pay badge-pay-${filter} report-filter` }, FILTER_TITLES[filter])] : []),
       r.period.label,
       h("span", { class: "muted small" }, `  Önceki dönem: ${r.previous.label}`),
     );

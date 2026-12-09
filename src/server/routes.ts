@@ -227,6 +227,9 @@ export function apiRoutes(db: Database, hooks: AppHooks, dataDir: string) {
     "/api/orders/:id/payment": {
       PUT: safe(async (req) => json(repo.updateOrderPayment(db, idParam(req.params.id), await readJson(req)))),
     },
+    "/api/orders/:id/note": {
+      PUT: safe(async (req) => json(repo.updateOrderNote(db, idParam(req.params.id), await readJson(req)))),
+    },
     "/api/orders/:id/cancel": {
       POST: safe((req) => json(repo.cancelOrder(db, idParam(req.params.id)))),
     },

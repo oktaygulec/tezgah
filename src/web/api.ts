@@ -105,9 +105,16 @@ export const api = {
   /** Corrects the payment type of a saved order. Works for old orders without a type too. */
   updateOrderPayment: (id: number, payment_type: PaymentType) =>
     request<OrderWithLines>("PUT", `/api/orders/${id}/payment`, { payment_type }),
+  /** Changes the note of a saved order. Null or an empty note removes it. */
+  updateOrderNote: (id: number, note: string | null) => request<OrderWithLines>("PUT", `/api/orders/${id}/note`, { note }),
   /** The server prices the order and computes the discounts and the total itself. */
-  createOrder: (lines: NewOrderLine[], payment_type: PaymentType, cart_discount: Discount | null = null, tip_kurus: number | null = null) =>
-    request<OrderWithLines>("POST", "/api/orders", { lines, payment_type, cart_discount, tip_kurus } satisfies NewOrder),
+  createOrder: (
+    lines: NewOrderLine[],
+    payment_type: PaymentType,
+    cart_discount: Discount | null = null,
+    tip_kurus: number | null = null,
+    note: string | null = null,
+  ) => request<OrderWithLines>("POST", "/api/orders", { lines, payment_type, cart_discount, tip_kurus, note } satisfies NewOrder),
   settings: () => request<Settings>("GET", "/api/settings"),
   saveSettings: (s: Settings) => request<Settings>("PUT", "/api/settings", s),
   /** Remembers the label type chosen on Etiket; the other settings stay as they are on the server. */

@@ -1,5 +1,6 @@
 // Satış: scan items (or pick a favorite with "Ürün seç") into an order, then complete it with a payment
-// type ("Nakit" or "Kredi Kartı" button) or cancel it.
+// type ("Nakit", "Kredi Kartı" or "IBAN" button) or cancel it.
+// The "Not" button adds a free text note to the order; Satışlar shows it.
 // Balloon lines have a "Helyumlu" box that switches the line to the helium price.
 // Discounts: each line has an "İndirim" button (percent or amount, taken from the line total) and the
 // footer has a "Sepet indirimi" button (taken from the subtotal after the line discounts).
@@ -16,6 +17,7 @@ import { thumbnail } from "../image";
 import { openProductForm } from "../productForm";
 import { matchesSearch, sortByName } from "../search";
 import { getCategories } from "../state";
+import { openNoteDialog } from "../noteDialog";
 import { openTipDialog } from "../tipDialog";
 import { confirmDialog, errorSound, h, openDialog, run, scanField, toast, type Screen } from "../ui";
 
@@ -115,6 +117,19 @@ function loadCartDiscount(): Discount | null {
 
 const TIP_KEY = "tezgah.tip";
 
+const NOTE_KEY = "tezgah.note";
+
+function loadNote(): string | null {
+  const raw = localStorage.getItem(NOTE_KEY);
+  if (!raw) return null;
+  try {
+    const n = JSON.parse(raw);
+    return typeof n === "string" && n.trim() !== "" ? n : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadTip(): Tip | null {
   const raw = localStorage.getItem(TIP_KEY);
   if (!raw) return null;
@@ -130,6 +145,7 @@ export function createSaleScreen(): Screen {
   let cart = loadCart();
   let cartDiscount = loadCartDiscount();
   let tip = loadTip();
+  let note = loadNote();
 
   const notice = h("div", { class: "notice", hidden: true });
   const tbody = h("tbody");
@@ -137,10 +153,12 @@ export function createSaleScreen(): Screen {
   const breakdown = h("div", { class: "sale-breakdown" });
   const cartDiscountButton = h("button", { class: "btn btn-xl btn-cart-discount", title: "Tüm sepete indirim yap", onclick: () => run(editCartDiscount) });
   const tipButton = h("button", { class: "btn btn-xl btn-tip", title: "Toplama bahşiş ekle", onclick: () => run(editTip) });
+  const noteButton = h("button", { class: "btn btn-xl btn-note", onclick: () => run(editNote) });
   // One button for each payment type. Each button saves the order with its payment type.
   const cashButton = h("button", { class: "btn btn-cash btn-xl btn-pay", title: "Nakit ödeme ile siparişi tamamla", onclick: () => run(() => complete("nakit")) }, "Nakit");
   const cardButton = h("button", { class: "btn btn-primary btn-xl btn-pay", title: "Kredi kartı ile siparişi tamamla", onclick: () => run(() => complete("kart")) }, "Kredi Kartı");
-  const payButtons = [cashButton, cardButton];
+  const ibanButton = h("button", { class: "btn btn-iban btn-xl btn-pay", title: "IBAN (havale / EFT) ile siparişi tamamla", onclick: () => run(() => complete("iban")) }, "IBAN");
+  const payButtons = [cashButton, cardButton, ibanButton];
   const cancelButton = h("button", { class: "btn btn-danger btn-xl", onclick: () => run(cancel) }, "Siparişi İptal Et");
 
   async function scan(code: string) {
@@ -162,9 +180,11 @@ export function createSaleScreen(): Screen {
     if (cart.length === 0) {
       cartDiscount = null;
       tip = null;
+      note = null;
     }
     localStorage.setItem(CART_DISCOUNT_KEY, JSON.stringify(cartDiscount));
     localStorage.setItem(TIP_KEY, JSON.stringify(tip));
+    localStorage.setItem(NOTE_KEY, JSON.stringify(note));
     render();
   }
 
@@ -185,6 +205,17 @@ export function createSaleScreen(): Screen {
     }
     const result = await openTipDialog({ total: priceOrder(cart, cartDiscount).total_kurus, current: tip });
     if (result) setTip(result.tip);
+  }
+
+  async function editNote() {
+    if (cart.length === 0) {
+      toast("Sipariş boş. Önce ürün okutun.", "error");
+      return;
+    }
+    const result = await openNoteDialog({ subtitle: "Not siparişle kaydedilir. Satışlar ekranında görünür.", current: note });
+    if (!result) return;
+    note = result.note;
+    setCart(cart);
   }
 
   async function editLineDiscount(line: CartLine, priced: PricedLine) {
@@ -337,7 +368,7 @@ export function createSaleScreen(): Screen {
       toast(`${tipProblem} Bahşişi düzeltin.`, "error");
       return;
     }
-    // Disable both buttons: a second click must not save the order again.
+    // Disable all payment buttons: a second click must not save the order again.
     for (const b of payButtons) b.disabled = true;
     try {
       // Only the discount kind and value are sent: the server computes the amounts and the total.
@@ -352,13 +383,15 @@ export function createSaleScreen(): Screen {
         payment,
         cartDiscount,
         tipKurus(priced.total_kurus, tip) || null,
+        note,
       );
       setCart([]);
       const discountText = order.discount_kurus > 0 ? ` (İndirim: ${formatMoney(order.discount_kurus)})` : "";
       const tipText = order.tip_kurus ? ` Bahşiş: ${formatMoney(order.tip_kurus)}. Tahsil edilen: ${formatMoney(order.total_kurus + order.tip_kurus)}.` : "";
+      const noteText = order.note ? ` Not: ${order.note}` : "";
       showNotice(
         "success",
-        `Sipariş No ${order.order_no} kaydedildi. Ödeme: ${paymentLabel(order.payment_type)}. Toplam: ${formatMoney(order.total_kurus)}${discountText}.${tipText}`,
+        `Sipariş No ${order.order_no} kaydedildi. Ödeme: ${paymentLabel(order.payment_type)}. Toplam: ${formatMoney(order.total_kurus)}${discountText}.${tipText}${noteText}`,
       );
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) await refreshPrices();
@@ -464,6 +497,10 @@ export function createSaleScreen(): Screen {
     tipButton.classList.toggle("on", !!tip);
     tipButton.classList.toggle("invalid", tipInvalid);
     tipButton.disabled = cart.length === 0;
+    noteButton.textContent = note ? "Not ✓" : "Not";
+    noteButton.title = note ? `Not: ${note}` : "Siparişe not ekle";
+    noteButton.classList.toggle("on", !!note);
+    noteButton.disabled = cart.length === 0;
     total.replaceChildren(h("span", {}, "TOPLAM"), h("strong", {}, formatMoney(t.total_kurus + (tipInvalid ? 0 : tipAdd))));
     return t;
   }
@@ -548,7 +585,7 @@ export function createSaleScreen(): Screen {
     h(
       "footer",
       { class: "sale-footer" },
-      h("div", { class: "sale-left" }, cancelButton, cartDiscountButton, tipButton),
+      h("div", { class: "sale-left" }, cancelButton, cartDiscountButton, tipButton, noteButton),
       h("div", { class: "sale-sum" }, breakdown, total),
       h("div", { class: "pay-buttons" }, ...payButtons),
     ),

@@ -602,3 +602,131 @@ describe("migration to 1.5", () => {
     expect(repo.listCategories(repo.openDatabase(file))).toHaveLength(2);
   });
 });
+
+describe("IBAN payment type (1.15)", () => {
+  test("an order can be paid by IBAN, listed and filtered", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    const iban = repo.createOrder(db, { payment_type: "iban", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
+    repo.createOrder(db, { payment_type: "nakit", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
+    expect(iban.payment_type).toBe("iban");
+    expect(repo.listOrders(db, undefined, "iban").map((o) => o.id)).toEqual([iban.id]);
+    expect(repo.updateOrderPayment(db, iban.id, { payment_type: "kart" }).payment_type).toBe("kart");
+    expect(repo.updateOrderPayment(db, iban.id, { payment_type: "iban" }).payment_type).toBe("iban");
+  });
+
+  test("a database with the old payment rule is rebuilt: rows, ids and order lines stay", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tezgah-iban-"));
+    const file = path.join(dir, "old.db");
+    // A 1.14 database: payment_type added by ALTER TABLE with the old rule, no note column.
+    const db0 = repo.openDatabase(file);
+    const p = repo.createProduct(db0, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    const a = repo.createOrder(db0, { payment_type: "kart", lines: [{ product_id: p.id, quantity: 2, unit_price_kurus: 500 }], tip_kurus: 100 });
+    db0.close();
+    const old = new Database(file);
+    old.exec(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE orders_old AS SELECT * FROM orders;
+      DROP TABLE orders;
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, order_no INTEGER NOT NULL UNIQUE, total_kurus INTEGER NOT NULL, created_at TEXT NOT NULL, cancelled_at TEXT);
+      ALTER TABLE orders ADD COLUMN payment_type TEXT CHECK (payment_type IN ('nakit', 'kart'));
+      ALTER TABLE orders ADD COLUMN cart_discount_kind TEXT;
+      ALTER TABLE orders ADD COLUMN cart_discount_value INTEGER;
+      ALTER TABLE orders ADD COLUMN cart_discount_kurus INTEGER;
+      ALTER TABLE orders ADD COLUMN tip_kurus INTEGER;
+      INSERT INTO orders (id, order_no, total_kurus, created_at, cancelled_at, payment_type, tip_kurus)
+        SELECT id, order_no, total_kurus, created_at, cancelled_at, payment_type, tip_kurus FROM orders_old;
+      DROP TABLE orders_old;
+      INSERT INTO orders (id, order_no, total_kurus, created_at) VALUES (50, 50, 300, '2026-01-01T00:00:00.000Z');
+    `);
+    expect(() => old.exec("UPDATE orders SET payment_type = 'iban' WHERE id = 50")).toThrow();
+    old.close();
+
+    const db = repo.openDatabase(file);
+    expect(repo.getOrder(db, a.id)).toMatchObject({ order_no: a.order_no, payment_type: "kart", total_kurus: 1000, tip_kurus: 100, note: null });
+    expect(repo.getOrder(db, a.id).lines).toHaveLength(1);
+    expect(repo.getOrder(db, 50)).toMatchObject({ payment_type: null, note: null });
+    expect(repo.updateOrderPayment(db, 50, { payment_type: "iban" }).payment_type).toBe("iban");
+    expect(() => db.exec("UPDATE orders SET payment_type = 'cek' WHERE id = 50")).toThrow();
+    expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+    expect(db.query("SELECT 1 FROM sqlite_master WHERE name = 'orders_created_at'").get()).toBeTruthy();
+    // Foreign keys are on again: a line for a missing order is refused.
+    expect(() =>
+      db.exec("INSERT INTO order_lines (order_id, product_id, barcode, name, unit_price_kurus, quantity, line_total_kurus) VALUES (999, 1, '1', 'x', 1, 1, 1)"),
+    ).toThrow();
+    const next = repo.createOrder(db, { payment_type: "iban", lines: [{ product_id: p.id, quantity: 1, unit_price_kurus: 500 }] });
+    expect(next.order_no).toBe(51);
+    db.close();
+    // A second start does not rebuild again and keeps the data.
+    expect(repo.listOrders(repo.openDatabase(file))).toHaveLength(3);
+  });
+});
+
+describe("IBAN migration failure (1.15)", () => {
+  test("a failing rebuild changes nothing: the old table, its rule and its rows stay", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tezgah-iban-fail-"));
+    const file = path.join(dir, "old.db");
+    const old = new Database(file);
+    old.exec(`
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, order_no INTEGER NOT NULL UNIQUE, total_kurus INTEGER NOT NULL, created_at TEXT NOT NULL,
+        payment_type TEXT CHECK (payment_type IN ('nakit', 'kart')), tip_kurus INTEGER CHECK (tip_kurus >= 0));
+      PRAGMA ignore_check_constraints = ON;
+      INSERT INTO orders (id, order_no, total_kurus, created_at, payment_type, tip_kurus) VALUES (7, 7, 100, 'x', 'kart', -1);
+    `);
+    old.close();
+    // The bad row breaks the copy into the new table on purpose.
+    expect(() => repo.openDatabase(file)).toThrow("CHECK");
+    const after = new Database(file);
+    const sql = (after.query("SELECT sql FROM sqlite_master WHERE name = 'orders'").get() as { sql: string }).sql;
+    expect(sql).not.toContain("iban");
+    expect(after.query("SELECT id, order_no, payment_type, tip_kurus FROM orders").all()).toEqual([{ id: 7, order_no: 7, payment_type: "kart", tip_kurus: -1 }]);
+    expect(after.query("SELECT 1 FROM sqlite_master WHERE name = 'orders_rebuild'").get()).toBeNull();
+    after.close();
+  });
+});
+
+describe("order note (1.15)", () => {
+  const line = (product_id: number) => ({ product_id, quantity: 1, unit_price_kurus: 500 });
+  const status = (f: () => unknown) => {
+    try {
+      f();
+    } catch (e) {
+      return (e as repo.HttpError).status;
+    }
+    return 0;
+  };
+
+  test("is saved trimmed; empty or missing is null", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    expect(repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)], note: "  Kapora alındı  " }).note).toBe("Kapora alındı");
+    expect(repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)], note: "   " }).note).toBeNull();
+    expect(repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)] }).note).toBeNull();
+    expect(repo.listOrders(db).map((o) => o.note)).toEqual([null, null, "Kapora alındı"]);
+  });
+
+  test("a bad or too long note is refused and no order is saved", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    expect(status(() => repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)], note: 5 }))).toBe(400);
+    expect(status(() => repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)], note: "x".repeat(501) }))).toBe(400);
+    expect(repo.listOrders(db)).toEqual([]);
+    expect(repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)], note: "x".repeat(500) }).note).toHaveLength(500);
+  });
+
+  test("can be changed and removed on a saved order, also a cancelled one", () => {
+    const db = fresh();
+    const p = repo.createProduct(db, { barcode: "1", name: "Kalem", price_kurus: 500 }, 10);
+    const o = repo.createOrder(db, { payment_type: "nakit", lines: [line(p.id)] });
+    expect(repo.updateOrderNote(db, o.id, { note: " Yarın teslim " })).toMatchObject({ note: "Yarın teslim", total_kurus: 500, payment_type: "nakit" });
+    repo.cancelOrder(db, o.id);
+    expect(repo.updateOrderNote(db, o.id, { note: "İade" }).note).toBe("İade");
+    expect(repo.updateOrderNote(db, o.id, { note: "" }).note).toBeNull();
+    expect(repo.updateOrderNote(db, o.id, { note: null }).note).toBeNull();
+    expect(status(() => repo.updateOrderNote(db, o.id, {}))).toBe(400);
+    expect(status(() => repo.updateOrderNote(db, o.id, null))).toBe(400);
+    expect(status(() => repo.updateOrderNote(db, o.id, { note: 1 }))).toBe(400);
+    expect(status(() => repo.updateOrderNote(db, 999, { note: "x" }))).toBe(404);
+    expect(repo.getProductByBarcode(db, "1")!.stock_qty).toBe(10);
+  });
+});

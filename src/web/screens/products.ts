@@ -1,4 +1,4 @@
-// Ürünler (under Yönetim): search, filter by category, add, edit, delete, stock, favorites.
+// Ürünler (under Yönetim): search, filter by category, sort by name or price, add, edit, delete, stock, favorites.
 // CSV import and export still work but their buttons are hidden for now.
 
 import { formatMoney } from "../../shared/money";
@@ -15,6 +15,15 @@ import { selectForLabel } from "./labels";
 
 const MAX_ROWS = 500;
 
+type SortKind = "name" | "price_asc" | "price_desc";
+
+/** Products in the chosen order. The list is already sorted by name, so equal prices stay in name order. */
+function sortProducts(list: Product[], kind: SortKind): Product[] {
+  if (kind === "name") return list;
+  const sign = kind === "price_asc" ? 1 : -1;
+  return [...list].sort((a, b) => sign * (a.price_kurus - b.price_kurus));
+}
+
 export function createProductsScreen(): Screen {
   let products: Product[] = [];
 
@@ -25,6 +34,14 @@ export function createProductsScreen(): Screen {
   const favoritesOnly = h("input", { type: "checkbox" });
   favoritesOnly.addEventListener("change", render);
   const category = categoryFilter(render);
+  const sortSelect = h(
+    "select",
+    { class: "input input-auto", title: "Sıralama" },
+    h("option", { value: "name" }, "Ada göre (A-Z)"),
+    h("option", { value: "price_asc" }, "Fiyat: düşükten yükseğe"),
+    h("option", { value: "price_desc" }, "Fiyat: yüksekten düşüğe"),
+  );
+  sortSelect.addEventListener("change", render);
   const tbody = h("tbody");
   const info = h("div", { class: "muted" });
   const importReport = h("div", { class: "import-report", hidden: true });
@@ -92,7 +109,7 @@ export function createProductsScreen(): Screen {
   }
 
   function render() {
-    const found = products.filter(
+    const found = sortProducts(products, sortSelect.value as SortKind).filter(
       (p) => matchesSearch(p, search.value) && (!outOfStock.checked || p.stock_qty <= 0) && (!favoritesOnly.checked || p.favorite === 1) && category.matches(p),
     );
     const shown = found.slice(0, MAX_ROWS);
@@ -164,6 +181,7 @@ export function createProductsScreen(): Screen {
       { class: "toolbar" },
       search,
       category.el,
+      h("label", { class: "row" }, "Sırala: ", sortSelect),
       h("label", { class: "check" }, favoritesOnly, " Favoriler"),
       h("label", { class: "check" }, outOfStock, " Stoğu bitenler"),
       h("button", { class: "btn btn-primary", onclick: () => run(add) }, "Yeni Ürün"),

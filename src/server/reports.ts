@@ -104,7 +104,7 @@ export function totalsOf(lines: SaleLine[], tips: readonly TipRow[] = []): Omit<
   return totals;
 }
 
-/** Sales by payment type: "nakit", then "kart" (zeros allowed), then null only when old orders without a type exist. */
+/** Sales by payment type: "nakit", "kart", then "iban" (zeros allowed), then null only when old orders without a type exist. */
 export function paymentsOf(lines: SaleLine[], tips: readonly TipRow[] = []): PaymentTotal[] {
   const rows = new Map<PaymentType | null, PaymentTotal & { ids: Set<number> }>();
   const row = (p: PaymentType | null) => {

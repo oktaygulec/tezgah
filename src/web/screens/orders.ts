@@ -1,5 +1,6 @@
 // Satışlar (was Siparişler): orders of a day, newest first; click an order to see its lines or cancel it.
-// The list can be filtered by payment type (Nakit / Kredi Kartı). The detail can correct the payment type.
+// The list can be filtered by payment type (Nakit / Kredi Kartı / IBAN). The detail can correct the payment type.
+// The order note (1.15.0) shows under the order number in the list; the detail can change it.
 // Discounts (1.10.0) show on the lines and under the lines; old orders have none.
 // A tip (bahşiş, 1.13.0) is counted as revenue: the list amount and the day sum include it.
 // The detail shows the goods total, the tip and the amount collected.
@@ -9,6 +10,7 @@ import { formatMoney } from "../../shared/money";
 import { formatDateTime, istanbulDay } from "../../shared/time";
 import { PAYMENT_LABELS, PAYMENT_TYPES, paymentLabel, savedDiscount, type Order, type OrderLine, type OrderWithLines, type PaymentType } from "../../shared/types";
 import { api } from "../api";
+import { openNoteDialog } from "../noteDialog";
 import { confirmDialog, h, run, toast, type Screen } from "../ui";
 
 /** Payment type as a small badge. Old orders without a payment type get a grey "Belirtilmemiş". */
@@ -57,7 +59,13 @@ export function createOrdersScreen(): Screen {
         h(
           "tr",
           { class: `clickable${o.cancelled_at ? " cancelled" : ""}${o.id === openId ? " selected" : ""}`, onclick: () => run(() => openOrder(o.id)) },
-          h("td", { class: "strong" }, `No ${o.order_no}`, o.cancelled_at && h("span", { class: "badge-cancelled" }, "İPTAL")),
+          h(
+            "td",
+            { class: "strong" },
+            `No ${o.order_no}`,
+            o.cancelled_at && h("span", { class: "badge-cancelled" }, "İPTAL"),
+            o.note && h("div", { class: "small order-note-short", title: o.note }, o.note),
+          ),
           h("td", {}, formatDateTime(o.created_at)),
           h("td", {}, paymentBadge(o.payment_type)),
           h("td", { class: "num" }, o.line_count),
@@ -109,6 +117,16 @@ export function createOrdersScreen(): Screen {
     if (!ok) return;
     const updated = await api.updateOrderPayment(order.id, payment);
     toast(`Sipariş No ${updated.order_no} ödeme türü: ${paymentLabel(updated.payment_type)}.`, "success");
+    renderDetail(updated);
+    await load();
+  }
+
+  /** Adds, changes or removes the note of a saved order. */
+  async function editNote(order: OrderWithLines) {
+    const result = await openNoteDialog({ subtitle: `Sipariş No ${order.order_no}`, current: order.note });
+    if (!result || result.note === order.note) return;
+    const updated = await api.updateOrderNote(order.id, result.note);
+    toast(updated.note ? `Sipariş No ${updated.order_no} notu kaydedildi.` : `Sipariş No ${updated.order_no} notu silindi.`, "success");
     renderDetail(updated);
     await load();
   }
@@ -194,6 +212,12 @@ export function createOrdersScreen(): Screen {
             ),
           ),
         ),
+      ),
+      h(
+        "div",
+        { class: "order-note" },
+        h("div", { class: `order-note-text${order.note ? "" : " muted"}` }, order.note ? `Not: ${order.note}` : "Not yok."),
+        h("button", { class: "btn", onclick: () => run(() => editNote(order)) }, order.note ? "Notu değiştir" : "Not ekle"),
       ),
       order.cancelled_at && h("div", { class: "notice notice-error" }, `İptal edildi: ${formatDateTime(order.cancelled_at)}`),
       lines,

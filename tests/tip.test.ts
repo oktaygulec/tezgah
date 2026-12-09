@@ -114,6 +114,7 @@ describe("orders with a tip", () => {
     expect(all.payments.map((p) => [p.payment_type, p.revenue_kurus, p.profit_kurus])).toEqual([
       ["nakit", 1500, 900],
       ["kart", 1200, 600],
+      ["iban", 0, 0],
     ]);
 
     const cash = salesReport(db, "day", today, "nakit");

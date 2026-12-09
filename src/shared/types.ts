@@ -75,13 +75,13 @@ export interface ProductInput {
   favorite?: boolean;
 }
 
-/** How the customer paid. Orders saved before 1.9.0 have no payment type (null). */
-export type PaymentType = "nakit" | "kart";
+/** How the customer paid. Orders saved before 1.9.0 have no payment type (null). "iban" (bank transfer) since 1.15.0. */
+export type PaymentType = "nakit" | "kart" | "iban";
 
-export const PAYMENT_TYPES: PaymentType[] = ["nakit", "kart"];
+export const PAYMENT_TYPES: PaymentType[] = ["nakit", "kart", "iban"];
 
 /** Text shown for a payment type. Null = an old order without a payment type. */
-export const PAYMENT_LABELS: Record<PaymentType, string> = { nakit: "Nakit", kart: "Kredi Kartı" };
+export const PAYMENT_LABELS: Record<PaymentType, string> = { nakit: "Nakit", kart: "Kredi Kartı", iban: "IBAN" };
 export const NO_PAYMENT_LABEL = "Belirtilmemiş";
 
 export function paymentLabel(p: PaymentType | null): string {
@@ -108,6 +108,8 @@ export interface Order {
   tip_kurus: number | null;
   /** All discounts of the order in kuruş: line discounts + cart discount (computed; 0 when none). */
   discount_kurus: number;
+  /** Free text from the cashier (1.15.0). Null = no note (and for older orders). */
+  note: string | null;
 }
 
 export interface OrderLine {
@@ -154,6 +156,25 @@ export interface NewOrder {
   cart_discount?: Discount | null;
   /** Bahşiş (tip) in kuruş, added on top of the total. Missing, null or 0 = no tip. */
   tip_kurus?: number | null;
+  /** Note of the order. Missing, null or only spaces = no note. At most ORDER_NOTE_MAX characters. */
+  note?: string | null;
+}
+
+/** Longest order note, in characters. */
+export const ORDER_NOTE_MAX = 500;
+
+/** Trims a note; an empty note becomes null. */
+export function normalizeNote(note: string): string | null {
+  const t = note.trim();
+  return t === "" ? null : t;
+}
+
+/** The problem with a note from a client, or null when it is fine (a string, or null for no note). */
+export function orderNoteError(note: unknown): string | null {
+  if (note === null) return null;
+  if (typeof note !== "string") return "Not geçersiz.";
+  if (note.trim().length > ORDER_NOTE_MAX) return `Not en fazla ${ORDER_NOTE_MAX} karakter olabilir.`;
+  return null;
 }
 
 /** The discount of a saved line or order, or null (also for old rows with NULL columns). */
@@ -393,7 +414,7 @@ export interface SalesReport {
   previous_totals: ReportTotals;
   buckets: ReportBucket[];
   /**
-   * Sales by payment type: always one row for "nakit" and one for "kart" (in that order, zeros allowed),
+   * Sales by payment type: always one row for "nakit", "kart" and "iban" (in that order, zeros allowed),
    * then a null row only when the period has old orders without a payment type.
    */
   payments: PaymentTotal[];

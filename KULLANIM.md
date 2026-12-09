@@ -52,10 +52,22 @@ Barkod okuyucu, barkodu yazar ve Enter tuşuna basar.
 4. Müşterinin ödeme türüne göre düğmeye basın:
    - **Nakit** (yeşil): müşteri nakit öder.
    - **Kredi Kartı** (mavi): müşteri kartla öder.
+   - **IBAN** (mor): müşteri banka hesabına havale veya EFT ile öder.
 
    Sipariş kaydedilir. Sipariş numarası ve ödeme türü ekranda görünür.
 
 Siparişi silmek için **Siparişi İptal Et** düğmesine basın ve onaylayın.
+
+### Not
+
+Siparişe bir not yazabilirsiniz. Örnek: "Kapora alındı, yarın teslim".
+
+1. Ürünleri okutun.
+2. **Not** düğmesine basın.
+3. Notu yazın. En fazla 500 karakter yazılabilir.
+4. **Kaydet** düğmesine veya **Enter**'a basın.
+
+Notlu siparişte düğmede **Not ✓** yazar. Notu değiştirmek veya silmek için düğmeye tekrar basın. Not, ödeme düğmesine basınca siparişle kaydedilir. Not penceresi açıkken barkod okutmayın: program okunan barkodu nota eklemez ve uyarır. Sepet boşalınca not silinir.
 
 ### Balon satışı (boş / helyumlu)
 
@@ -86,7 +98,7 @@ Sepete indirim yapmak için alttaki **Sepet indirimi** düğmesine basın. Pence
 
 İndirimi kaldırmak için aynı düğmeye basın. Sonra **İndirimi kaldır** düğmesine basın.
 
-Ekranın altında **Ara toplam**, **Satır indirimleri**, **Sepet indirimi** ve **TOPLAM** görünür. **Nakit** ve **Kredi Kartı** düğmeleri TOPLAM tutarını kaydeder.
+Ekranın altında **Ara toplam**, **Satır indirimleri**, **Sepet indirimi** ve **TOPLAM** görünür. **Nakit**, **Kredi Kartı** ve **IBAN** düğmeleri TOPLAM tutarını kaydeder.
 
 Kurallar:
 
@@ -137,6 +149,7 @@ Sayfa yenilenirse yarım kalan sipariş kaybolmaz.
 - **Alış fiyatı** isteğe bağlıdır. Girerseniz form adet başı kârı gösterir. Raporlar kârı bu fiyatla hesaplar. Alış fiyatı etikette ve Ürün Sorgula ekranında görünmez.
 - **Fotoğraf** isteğe bağlıdır. **Fotoğraf seç** ile bilgisayardan bir resim seçin. Program resmi küçültüp kaydeder.
 - **Favori** kutusunu işaretlerseniz ürün Satış ekranındaki **Ürün seç** listesinde görünür. Listedeki **☆** işaretine tıklayarak da favori ekleyip çıkarabilirsiniz.
+- Listeyi sıralamak için **Sırala** kutusunu kullanın: **Ada göre (A-Z)**, **Fiyat: düşükten yükseğe** veya **Fiyat: yüksekten düşüğe**. Fiyat sıralaması satış fiyatını kullanır.
 - Listeyi kategoriye göre süzmek için kategori kutusunu kullanın. Sadece favorileri görmek için **Favoriler** kutusunu işaretleyin.
 - Ürünün barkodu yoksa **Barkod oluştur** düğmesine basın. Program dükkana özel bir barkod verir. Barkodun biçimi **Ayarlar → Barkod sistemi** seçimine bağlıdır (bkz. **Kategori bazlı barkod**).
 - **Kategori bazlı** sistemde önce kategoriyi seçin, sonra **Barkod oluştur** düğmesine basın. Bu sistemde Kategori kutusu formun en üstündedir.
@@ -326,16 +339,16 @@ Bu yazıcıda **Etiketler arası boşluk** değeri kullanılmaz. Yazıcı boşlu
 1. **Yönetim → Raporlar** ekranını açın.
 2. Dönemi seçin: **Gün**, **Hafta**, **Ay** veya **Yıl**.
 3. Tarihi seçin. **◀** ve **▶** düğmeleri önceki ve sonraki döneme geçer.
-4. İsterseniz **Ödeme** kutusundan **Nakit** veya **Kredi Kartı** seçin. **Tümü** bütün siparişleri gösterir.
+4. İsterseniz **Ödeme** kutusundan **Nakit**, **Kredi Kartı** veya **IBAN** seçin. **Tümü** bütün siparişleri gösterir.
 
-Ödeme türü seçilirse rapor sadece o türle ödenen siparişleri sayar. Başlıkta **Nakit satışlar** veya **Kredi kartı satışları** yazar. Ciro, kâr, dağılım ve en çok satan ürünler bu siparişlerden hesaplanır. Ödeme türü belirtilmemiş eski siparişler dahil değildir. **Ödeme Türü** bölümü, stok değeri ve hiç satılmayan ürünler filtreden etkilenmez. **Ödeme Türü** bölümünde seçili tür vurgulanır. Dönemi veya tarihi değiştirince seçim kalır.
+Ödeme türü seçilirse rapor sadece o türle ödenen siparişleri sayar. Başlıkta **Nakit satışlar**, **Kredi kartı satışları** veya **IBAN satışları** yazar. Ciro, kâr, dağılım ve en çok satan ürünler bu siparişlerden hesaplanır. Ödeme türü belirtilmemiş eski siparişler dahil değildir. **Ödeme Türü** bölümü, stok değeri ve hiç satılmayan ürünler filtreden etkilenmez. **Ödeme Türü** bölümünde seçili tür vurgulanır. Dönemi veya tarihi değiştirince seçim kalır.
 
 Rapor şunları gösterir:
 
 - **Ciro, brüt kâr, kâr marjı, alış maliyeti, sipariş sayısı, satılan adet, ortalama sepet, iptal edilen siparişler.** Her değerin altında önceki döneme göre değişim yazar.
 - **Verilen indirim:** dönemdeki satır ve sepet indirimlerinin toplamı. Ciro indirimden sonraki, müşterinin ödediği tutardır. Sepet indirimi kâr ve ürün cirosu için satırlara, satır tutarlarına göre paylaştırılır.
 - **Bahşiş:** dönemdeki iptal edilmeyen siparişlerin bahşiş toplamı. Bahşiş ciroya ve kâra dahildir. Bahşişin maliyeti yoktur. Bahşiş ürünlerin cirosuna eklenmez. Bu kart sadece bahşiş varsa görünür.
-- **Ödeme Türü:** nakit ve kredi kartı satışlarının sipariş sayısı, cirosu ve kârı. **Ciro payı** sütunu cironun yüzde kaçının bu ödeme türüyle geldiğini gösterir. Her değerin altında önceki döneme göre değişim yazar. Eski sürümde alınan siparişlerin ödeme türü yoktur. Bu siparişler **Belirtilmemiş** satırında görünür.
+- **Ödeme Türü:** nakit, kredi kartı ve IBAN satışlarının sipariş sayısı, cirosu ve kârı. **Ciro payı** sütunu cironun yüzde kaçının bu ödeme türüyle geldiğini gösterir. Her değerin altında önceki döneme göre değişim yazar. Eski sürümde alınan siparişlerin ödeme türü yoktur. Bu siparişler **Belirtilmemiş** satırında görünür.
 - **Dağılım:** günlük raporda saatler, haftalık ve aylık raporda günler, yıllık raporda aylar.
 - **En çok satan ürünler:** adede, ciroya veya kâra göre sıralanır. Ayın en çok satan ürünü için **Ay** seçin.
 - **Stok değeri:** stoktaki malın alış ve satış fiyatıyla değeri.
@@ -365,23 +378,33 @@ Balon etiketinde fiyatın altında küçük bir satır daha vardır: **Helyumlu*
 
 **Satışlar** ekranı seçilen günün siparişlerini gösterir. Bu ekranın eski adı **Siparişler** idi. En yeni sipariş en üsttedir. Satırları görmek için siparişe tıklayın.
 
-**Ödeme** sütunu siparişin ödeme türünü gösterir: **Nakit** veya **Kredi Kartı**. Eski sürümde alınan siparişlerde **Belirtilmemiş** yazar.
+**Ödeme** sütunu siparişin ödeme türünü gösterir: **Nakit**, **Kredi Kartı** veya **IBAN**. Eski sürümde alınan siparişlerde **Belirtilmemiş** yazar.
+
+Notlu siparişte not, sipariş numarasının altında görünür. Uzun not kısaltılır. Tam not için siparişe tıklayın.
 
 **Toplam** sütunu müşterinin ödediği tutarı gösterir. İndirimli siparişte altında **İndirim** tutarı yazar. Siparişe tıklayınca satır indirimleri, sepet indirimi ve ara toplam görünür. Eski sürümde alınan siparişlerde indirim yoktur.
 
 Bahşişli siparişte **Toplam** sütunu bahşişi içerir. Altında **Bahşiş** tutarı yazar. Siparişe tıklayınca sipariş toplamı, **Bahşiş** ve **Tahsil edilen** tutar görünür. Üstteki toplam da bahşişi içerir.
 
-Sadece bir ödeme türünü görmek için **Ödeme** kutusundan **Nakit** veya **Kredi Kartı** seçin. **Tümü** bütün siparişleri gösterir. Üstteki toplam, listedeki siparişlerin toplamıdır.
+Sadece bir ödeme türünü görmek için **Ödeme** kutusundan **Nakit**, **Kredi Kartı** veya **IBAN** seçin. **Tümü** bütün siparişleri gösterir. Üstteki toplam, listedeki siparişlerin toplamıdır.
 
 ### Ödeme türünü değiştirme
 
 Yanlış düğmeye basıldıysa ödeme türünü sonradan düzeltebilirsiniz.
 
 1. Siparişe tıklayın.
-2. **Ödeme** satırında doğru türün düğmesine basın: **Nakit** veya **Kredi Kartı**. Şu anki tür mavi görünür.
+2. **Ödeme** satırında doğru türün düğmesine basın: **Nakit**, **Kredi Kartı** veya **IBAN**. Şu anki tür mavi görünür.
 3. Onaylayın.
 
 Liste ve raporlar yeni türü gösterir. İptal edilmiş siparişlerde ve eski siparişlerde de ödeme türü değiştirilebilir. Eski siparişlerde önce **Belirtilmemiş** yazar.
+
+### Notu değiştirme
+
+1. Siparişe tıklayın.
+2. Not satırında **Not ekle** veya **Notu değiştir** düğmesine basın.
+3. Notu yazın ve **Kaydet** düğmesine basın. Notu silmek için **Notu sil** düğmesine basın.
+
+İptal edilmiş siparişlerde de not değiştirilebilir. Not, toplamı ve stoğu değiştirmez.
 
 ### Siparişi iptal etme
 

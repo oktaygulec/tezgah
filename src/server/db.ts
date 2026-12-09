@@ -19,6 +19,8 @@ import { barcodeError, categoryNameError, costKurusError, heliumKurusError, name
 import {
   categoryCodeFormat,
   DEFAULT_SETTINGS,
+  normalizeNote,
+  orderNoteError,
   PAYMENT_TYPES,
   salePrice,
   validateSettings,
@@ -42,6 +44,26 @@ export class HttpError extends Error {
   ) {
     super(message);
   }
+}
+
+/**
+ * The orders table. The same text makes a new database and rebuilds an old one (see migrate), because
+ * SQLite cannot change a CHECK rule of an existing column.
+ */
+function ordersTable(name: string): string {
+  return `CREATE TABLE IF NOT EXISTS ${name} (
+  id INTEGER PRIMARY KEY,
+  order_no INTEGER NOT NULL UNIQUE,
+  total_kurus INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  payment_type TEXT CHECK (payment_type IN ('nakit', 'kart', 'iban')),
+  cancelled_at TEXT,
+  cart_discount_kind TEXT CHECK (cart_discount_kind IN ('percent', 'amount')),
+  cart_discount_value INTEGER CHECK (cart_discount_value >= 0),
+  cart_discount_kurus INTEGER CHECK (cart_discount_kurus >= 0),
+  tip_kurus INTEGER CHECK (tip_kurus >= 0),
+  note TEXT
+);`;
 }
 
 const SCHEMA = `
@@ -71,18 +93,7 @@ CREATE TABLE IF NOT EXISTS product_images (
   mime TEXT NOT NULL,
   data BLOB NOT NULL
 );
-CREATE TABLE IF NOT EXISTS orders (
-  id INTEGER PRIMARY KEY,
-  order_no INTEGER NOT NULL UNIQUE,
-  total_kurus INTEGER NOT NULL,
-  created_at TEXT NOT NULL,
-  payment_type TEXT CHECK (payment_type IN ('nakit', 'kart')),
-  cancelled_at TEXT,
-  cart_discount_kind TEXT CHECK (cart_discount_kind IN ('percent', 'amount')),
-  cart_discount_value INTEGER CHECK (cart_discount_value >= 0),
-  cart_discount_kurus INTEGER CHECK (cart_discount_kurus >= 0),
-  tip_kurus INTEGER CHECK (tip_kurus >= 0)
-);
+${ordersTable("orders")}
 CREATE INDEX IF NOT EXISTS orders_created_at ON orders(created_at);
 CREATE TABLE IF NOT EXISTS order_lines (
   id INTEGER PRIMARY KEY,
@@ -238,6 +249,36 @@ function migrate(db: Database) {
   }
   // 1.13.0: bahşiş (tip), added on top of total_kurus. NULL = no tip (and for older orders).
   if (!has("orders", "tip_kurus")) db.run("ALTER TABLE orders ADD COLUMN tip_kurus INTEGER CHECK (tip_kurus >= 0)");
+  // 1.15.0: order note. NULL = no note (and for older orders).
+  if (!has("orders", "note")) db.run("ALTER TABLE orders ADD COLUMN note TEXT");
+  // 1.15.0: the payment type "iban". The old CHECK rule allows only 'nakit' and 'kart'.
+  const ordersSql = (db.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get() as { sql: string }).sql;
+  if (!ordersSql.includes("'iban'")) rebuildOrdersTable(db, columns("orders"));
+}
+
+/**
+ * Makes the orders table again from ordersTable(), with all rows and the same ids.
+ * The steps follow the SQLite guide for table changes that ALTER TABLE cannot do: foreign keys off,
+ * new table, copy, drop, rename. order_lines refers to "orders" by name, so it points to the new table.
+ */
+function rebuildOrdersTable(db: Database, oldColumns: string[]) {
+  const list = oldColumns.map((c) => `"${c}"`).join(", ");
+  db.run("PRAGMA foreign_keys = OFF");
+  try {
+    db.transaction(() => {
+      const count = (table: string) => (db.query(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+      db.run("DROP TABLE IF EXISTS orders_rebuild");
+      db.run(ordersTable("orders_rebuild"));
+      db.run(`INSERT INTO orders_rebuild (${list}) SELECT ${list} FROM orders`);
+      // A thrown error rolls the transaction back: the old table stays as it was.
+      if (count("orders_rebuild") !== count("orders")) throw new Error("Sipariş tablosu güncellenemedi: satır sayısı farklı.");
+      db.run("DROP TABLE orders");
+      db.run("ALTER TABLE orders_rebuild RENAME TO orders");
+      db.run("CREATE INDEX IF NOT EXISTS orders_created_at ON orders(created_at)");
+    })();
+  } finally {
+    db.run("PRAGMA foreign_keys = ON");
+  }
 }
 
 const now = () => new Date().toISOString();
@@ -665,6 +706,7 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
   if (tipProblem) throw new HttpError(400, tipProblem);
   // 0 = no tip, stored as NULL like the other optional amounts.
   const tip = rawTip === null || rawTip === 0 ? null : (rawTip as number);
+  const note = readNote((input as { note?: unknown }).note);
 
   return db.transaction(() => {
     const priced: (Omit<OrderLine, "id" | "order_id" | "discount_kind" | "discount_value" | "discount_kurus"> & { discount: Discount | null })[] = [];
@@ -711,10 +753,10 @@ export function createOrder(db: Database, input: unknown): OrderWithLines {
     db.query("INSERT INTO counters (name, value) VALUES ('order_no', ?) ON CONFLICT(name) DO UPDATE SET value = excluded.value").run(next);
     const order = db
       .query(
-        `INSERT INTO orders (order_no, total_kurus, created_at, payment_type, cart_discount_kind, cart_discount_value, cart_discount_kurus, tip_kurus)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        `INSERT INTO orders (order_no, total_kurus, created_at, payment_type, cart_discount_kind, cart_discount_value, cart_discount_kurus, tip_kurus, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       )
-      .get(next, total, now(), payment, cartDiscount?.kind ?? null, cartDiscount?.value ?? null, cartDiscount ? totals.cart_discount_kurus : null, tip) as {
+      .get(next, total, now(), payment, cartDiscount?.kind ?? null, cartDiscount?.value ?? null, cartDiscount ? totals.cart_discount_kurus : null, tip, note) as {
       id: number;
     };
     const insertLine = db.query(
@@ -743,6 +785,22 @@ export function updateOrderPayment(db: Database, id: number, input: unknown): Or
   const payment = (input as { payment_type?: unknown } | null)?.payment_type;
   if (!isPaymentType(payment)) throw new HttpError(400, "Ödeme türü seçilmedi.");
   db.query("UPDATE orders SET payment_type = ? WHERE id = ?").run(payment, id);
+  return getOrder(db, id);
+}
+
+/** Reads an optional order note from a client: missing, null or only spaces = no note (null). Too long = 400. */
+function readNote(input: unknown): string | null {
+  if (input === undefined || input === null) return null;
+  const problem = orderNoteError(input);
+  if (problem) throw new HttpError(400, problem);
+  return normalizeNote(input as string);
+}
+
+/** Changes the note of a saved order (also a cancelled one). An empty note removes it. Nothing else changes. */
+export function updateOrderNote(db: Database, id: number, input: unknown): OrderWithLines {
+  getOrder(db, id);
+  if (!input || typeof input !== "object" || !("note" in input)) throw new HttpError(400, "Not gönderilmedi.");
+  db.query("UPDATE orders SET note = ? WHERE id = ?").run(readNote((input as { note: unknown }).note), id);
   return getOrder(db, id);
 }
 
